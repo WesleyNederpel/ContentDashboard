@@ -17,7 +17,14 @@ export function fallbackPayload(now: Date): CreditsPayload {
       { key: 'opening', title: d.openingTitle, subtitle: d.openingSubtitle },
       { key: 'closing', title: d.closingTitle, subtitle: d.closingSubtitle },
     ],
-    style: { accent: d.accent, speedPxPerSec: d.speedPxPerSec, widthPct: d.widthPct },
+    style: {
+      accent: d.accent,
+      speedPxPerSec: d.speedPxPerSec,
+      widthPct: d.widthPct,
+      side: d.side,
+      backdropOpacity: d.backdropOpacity,
+      sectionGapPx: d.sectionGapPx,
+    },
   };
 }
 

@@ -16,7 +16,19 @@ export interface CreditsSettings {
   accent: string;
   speedPxPerSec: number;
   widthPct: number;
+  side: 'left' | 'right';
+  backdropOpacity: number;
+  sectionGapPx: number;
+  includeGiftedInSubs: boolean;
   extraExcluded: string[];
+}
+export interface CreditsStyle {
+  accent: string;
+  speedPxPerSec: number;
+  widthPct: number;
+  side: 'left' | 'right';
+  backdropOpacity: number;
+  sectionGapPx: number;
 }
 
 export const DEFAULT_BOTS: readonly string[] = [
@@ -46,6 +58,10 @@ export const DEFAULT_SETTINGS: CreditsSettings = {
   accent: '#F2711C',
   speedPxPerSec: 55,
   widthPct: 38,
+  side: 'right',
+  backdropOpacity: 0.78,
+  sectionGapPx: 120,
+  includeGiftedInSubs: false,
   extraExcluded: [],
 };
 
@@ -66,8 +82,13 @@ const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : 
 const posNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
 const limitNum = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined;
+const unitNum = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : undefined;
 
-/** Stored values (a partial CreditsSettings) are laid over the defaults, field by field; invalid fields keep the default. */
+/**
+ * Stored values (a partial CreditsSettings) are laid over the defaults, field by field; invalid fields keep the default.
+ * Stored section order is kept; missing sections are appended in default order.
+ */
 export function loadSettings(store: Store): CreditsSettings {
   const result = copyDefaults();
   let stored: unknown;
@@ -84,16 +105,29 @@ export function loadSettings(store: Store): CreditsSettings {
   result.accent = str(stored.accent) ?? result.accent;
   result.speedPxPerSec = posNum(stored.speedPxPerSec) ?? result.speedPxPerSec;
   result.widthPct = posNum(stored.widthPct) ?? result.widthPct;
+  result.side = stored.side === 'left' || stored.side === 'right' ? stored.side : result.side;
+  result.backdropOpacity = unitNum(stored.backdropOpacity) ?? result.backdropOpacity;
+  result.sectionGapPx = posNum(stored.sectionGapPx) ?? result.sectionGapPx;
+  result.includeGiftedInSubs = bool(stored.includeGiftedInSubs) ?? result.includeGiftedInSubs;
   if (Array.isArray(stored.extraExcluded)) {
     result.extraExcluded = stored.extraExcluded.filter((x): x is string => typeof x === 'string');
   }
   const storedSections: unknown = stored.sections;
   if (Array.isArray(storedSections)) {
-    result.sections = result.sections.map((def) => {
-      const override = storedSections.find((s: unknown) => isObject(s) && s.key === def.key);
+    const defs = result.sections;
+    const storedKeys: SectionKey[] = [];
+    for (const s of storedSections) {
+      if (!isObject(s)) continue;
+      const def = defs.find((d) => d.key === s.key);
+      if (def && !storedKeys.includes(def.key)) storedKeys.push(def.key);
+    }
+    const order = [...storedKeys, ...defs.map((d) => d.key).filter((k) => !storedKeys.includes(k))];
+    result.sections = order.map((key) => {
+      const def = defs.find((d) => d.key === key)!;
+      const override = storedSections.find((s: unknown) => isObject(s) && s.key === key);
       if (!isObject(override)) return def;
       return {
-        key: def.key,
+        key,
         enabled: bool(override.enabled) ?? def.enabled,
         limit: limitNum(override.limit) ?? def.limit,
         title: str(override.title) ?? def.title,
@@ -101,4 +135,127 @@ export function loadSettings(store: Store): CreditsSettings {
     });
   }
   return result;
+}
+
+/** Trim, strip one leading `@`, lowercase. */
+export function normalizeLogin(raw: string): string {
+  const t = raw.trim();
+  return (t.startsWith('@') ? t.slice(1) : t).toLowerCase();
+}
+
+const SECTION_KEYS: readonly SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations'];
+const SECTION_LABELS: Record<SectionKey, string> = {
+  chatters: 'Chatters',
+  subs: 'Subs',
+  giftsubs: 'Giftsubs',
+  bits: 'Bits',
+  donations: 'Donaties',
+};
+const LOGIN_RE = /^[a-z0-9_]{1,25}$/;
+const ACCENT_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** Validates a full settings object (panel input). Every failure adds one Dutch message naming the field. */
+export function validateSettings(
+  input: unknown,
+): { ok: true; settings: CreditsSettings } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!isObject(input)) return { ok: false, errors: ['Instellingen moeten een object zijn.'] };
+  const out = copyDefaults();
+
+  const text = (value: unknown, label: string, min: number, max: number): string | undefined => {
+    if (typeof value !== 'string') {
+      errors.push(`${label} moet tekst zijn.`);
+      return undefined;
+    }
+    const t = value.trim();
+    if (t.length < min || t.length > max) {
+      errors.push(
+        min === 0 ? `${label} mag maximaal ${max} tekens zijn.` : `${label} moet tussen ${min} en ${max} tekens zijn.`,
+      );
+      return undefined;
+    }
+    return t;
+  };
+  const range = (value: unknown, label: string, min: number, max: number, integer: boolean): number | undefined => {
+    if (
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      (integer && !Number.isInteger(value)) ||
+      value < min ||
+      value > max
+    ) {
+      errors.push(`${label} moet ${integer ? 'een geheel getal' : 'een getal'} van ${min} tot ${max} zijn.`);
+      return undefined;
+    }
+    return value;
+  };
+
+  if (!Array.isArray(input.sections)) {
+    errors.push('Secties moet een lijst zijn.');
+  } else {
+    const seen = new Set<string>();
+    const list: SectionSetting[] = [];
+    let structural = false;
+    for (const raw of input.sections) {
+      const key = isObject(raw) ? raw.key : undefined;
+      if (!isObject(raw) || typeof key !== 'string' || !SECTION_KEYS.includes(key as SectionKey) || seen.has(key)) {
+        structural = true;
+        continue;
+      }
+      seen.add(key);
+      const label = SECTION_LABELS[key as SectionKey];
+      const def = DEFAULT_SETTINGS.sections.find((d) => d.key === key)!;
+      let enabled = def.enabled;
+      if (typeof raw.enabled === 'boolean') enabled = raw.enabled;
+      else errors.push(`Sectie ${label}: aan/uit moet ja of nee zijn.`);
+      const limit = range(raw.limit, `Sectie ${label}: aantal`, 1, 10, true);
+      const title = text(raw.title, `Sectie ${label}: titel`, 1, 60);
+      list.push({ key: key as SectionKey, enabled, limit: limit ?? def.limit, title: title ?? def.title });
+    }
+    if (structural || seen.size !== SECTION_KEYS.length) {
+      errors.push('Secties moet elk van de 5 onderdelen precies een keer bevatten.');
+    }
+    out.sections = list;
+  }
+
+  out.openingTitle = text(input.openingTitle, 'Openingstitel', 1, 60) ?? out.openingTitle;
+  out.openingSubtitle = text(input.openingSubtitle, 'Openingsondertitel', 0, 80) ?? out.openingSubtitle;
+  out.closingTitle = text(input.closingTitle, 'Sluitingstitel', 1, 60) ?? out.closingTitle;
+  out.closingSubtitle = text(input.closingSubtitle, 'Sluitingsondertitel', 0, 80) ?? out.closingSubtitle;
+
+  if (typeof input.accent === 'string' && ACCENT_RE.test(input.accent)) out.accent = input.accent;
+  else errors.push('Accentkleur moet een hexkleur zijn zoals #F2711C.');
+  out.speedPxPerSec = range(input.speedPxPerSec, 'Scrollsnelheid', 10, 200, false) ?? out.speedPxPerSec;
+  out.widthPct = range(input.widthPct, 'Kolombreedte', 20, 60, false) ?? out.widthPct;
+  if (input.side === 'left' || input.side === 'right') out.side = input.side;
+  else errors.push('Kolomkant moet links of rechts zijn.');
+  out.backdropOpacity = range(input.backdropOpacity, 'Achtergrondduisternis', 0, 1, false) ?? out.backdropOpacity;
+  out.sectionGapPx = range(input.sectionGapPx, 'Ruimte tussen secties', 40, 300, true) ?? out.sectionGapPx;
+  if (typeof input.includeGiftedInSubs === 'boolean') out.includeGiftedInSubs = input.includeGiftedInSubs;
+  else errors.push('Giftsub-ontvangers in de Subs-lijst moet ja of nee zijn.');
+
+  if (!Array.isArray(input.extraExcluded)) {
+    errors.push('Uitgesloten accounts moet een lijst zijn.');
+  } else if (input.extraExcluded.length > 100) {
+    errors.push('Uitgesloten accounts mag maximaal 100 items bevatten.');
+  } else {
+    const logins: string[] = [];
+    let bad = false;
+    for (const raw of input.extraExcluded) {
+      if (typeof raw !== 'string') {
+        bad = true;
+        continue;
+      }
+      const login = normalizeLogin(raw);
+      if (login === '') continue;
+      if (!LOGIN_RE.test(login)) bad = true;
+      else if (!logins.includes(login)) logins.push(login);
+    }
+    if (bad) {
+      errors.push('Uitgesloten accounts mag alleen geldige Twitch-namen bevatten (letters, cijfers en _, maximaal 25 tekens).');
+    }
+    out.extraExcluded = logins;
+  }
+
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, settings: out };
 }

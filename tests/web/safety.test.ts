@@ -10,7 +10,7 @@ const real: CreditsPayload = {
   generatedAt: NOW.toISOString(),
   isTest: false,
   sections: [{ key: 'opening', title: 'A', subtitle: 'B' }],
-  style: { accent: '#fff', speedPxPerSec: 10, widthPct: 20 },
+  style: { accent: '#fff', speedPxPerSec: 10, widthPct: 20, side: 'right', backdropOpacity: 0.5, sectionGapPx: 100 },
 };
 
 test('mayShow guards test sessions', () => {
@@ -35,6 +35,9 @@ test('fallbackPayload has only opening and closing with default texts', () => {
     accent: DEFAULT_SETTINGS.accent,
     speedPxPerSec: DEFAULT_SETTINGS.speedPxPerSec,
     widthPct: DEFAULT_SETTINGS.widthPct,
+    side: DEFAULT_SETTINGS.side,
+    backdropOpacity: DEFAULT_SETTINGS.backdropOpacity,
+    sectionGapPx: DEFAULT_SETTINGS.sectionGapPx,
   });
 });
 

@@ -7,7 +7,7 @@ import {
   NEW_SUB_DETAIL,
   resubDetail,
 } from '../shared/format.ts';
-import { DEFAULT_BOTS, type CreditsSettings, type SectionKey } from './settings.ts';
+import { DEFAULT_BOTS, type CreditsSettings, type CreditsStyle, type SectionKey } from './settings.ts';
 import type { ChatCountRow, EventRow, PaidType, SessionRow } from './types.ts';
 
 export interface CreditsRow {
@@ -23,7 +23,7 @@ export interface CreditsPayload {
   generatedAt: string;
   isTest: boolean;
   sections: CreditsSection[];
-  style: { accent: string; speedPxPerSec: number; widthPct: number };
+  style: CreditsStyle;
 }
 
 const RECENT_MS = 2 * 60 * 60 * 1000;
@@ -150,6 +150,13 @@ export function buildCredits(input: {
     generatedAt: now.toISOString(),
     isTest: session?.isTest ?? false,
     sections,
-    style: { accent: settings.accent, speedPxPerSec: settings.speedPxPerSec, widthPct: settings.widthPct },
+    style: {
+      accent: settings.accent,
+      speedPxPerSec: settings.speedPxPerSec,
+      widthPct: settings.widthPct,
+      side: settings.side,
+      backdropOpacity: settings.backdropOpacity,
+      sectionGapPx: settings.sectionGapPx,
+    },
   };
 }

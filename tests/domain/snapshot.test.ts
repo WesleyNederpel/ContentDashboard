@@ -249,9 +249,24 @@ test('no session: only opening and closing, sessionId null', () => {
 test('style comes from settings; isTest from session', () => {
   const settings = { ...defaults(), accent: '#123456', speedPxPerSec: 80, widthPct: 50 };
   const p = build({ settings, session: { ...session, isTest: true } });
-  assert.deepEqual(p.style, { accent: '#123456', speedPxPerSec: 80, widthPct: 50 });
+  assert.deepEqual(p.style, {
+    accent: '#123456',
+    speedPxPerSec: 80,
+    widthPct: 50,
+    side: 'right',
+    backdropOpacity: 0.78,
+    sectionGapPx: 120,
+  });
   assert.equal(p.isTest, true);
   assert.equal(p.sessionId, 7);
+});
+
+test('payload style carries side, backdropOpacity and sectionGapPx from the settings', () => {
+  const settings = { ...defaults(), side: 'left' as const, backdropOpacity: 0.5, sectionGapPx: 200 };
+  const p = build({ settings });
+  assert.equal(p.style.side, 'left');
+  assert.equal(p.style.backdropOpacity, 0.5);
+  assert.equal(p.style.sectionGapPx, 200);
 });
 
 test('loadSettings: defaults, partial merge, per-section merge, copies', () => {
@@ -274,9 +289,9 @@ test('loadSettings: defaults, partial merge, per-section merge, copies', () => {
   const s = loadSettings(store);
   assert.equal(s.accent, '#000');
   assert.equal(s.widthPct, 38);
-  assert.deepEqual(s.sections.map((x) => x.key), ['chatters', 'subs', 'giftsubs', 'bits', 'donations']);
-  assert.deepEqual(s.sections[0], { key: 'chatters', enabled: true, limit: 2, title: 'ACTIEFSTE CHATTERS' });
-  assert.deepEqual(s.sections[4], { key: 'donations', enabled: true, limit: 3, title: 'TOP 3 DONATEURS' });
+  assert.deepEqual(s.sections.map((x) => x.key), ['donations', 'chatters', 'subs', 'giftsubs', 'bits']);
+  assert.deepEqual(s.sections[1], { key: 'chatters', enabled: true, limit: 2, title: 'ACTIEFSTE CHATTERS' });
+  assert.deepEqual(s.sections[0], { key: 'donations', enabled: true, limit: 3, title: 'TOP 3 DONATEURS' });
 
   store.putSetting('credits', 'garbage');
   assert.deepEqual(loadSettings(store), DEFAULT_SETTINGS);
@@ -299,8 +314,8 @@ test('loadSettings: wrong types fall back per field, unknown keys ignored, __pro
   assert.equal(s.openingTitle, 'Hi');
   assert.deepEqual(s.extraExcluded, ['Bob']);
   assert.deepEqual(s.sections[0], DEFAULT_SETTINGS.sections[0]);
-  assert.equal(s.sections[1]!.limit, 5);
-  assert.equal(s.sections[3]!.limit, 0);
+  assert.equal(s.sections[1]!.limit, 0);
+  assert.equal(s.sections[2]!.limit, 5);
   assert.equal(s.sections.length, 5);
   assert.equal('evil' in s, false);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
