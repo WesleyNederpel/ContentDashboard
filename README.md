@@ -43,6 +43,31 @@ powershell -ExecutionPolicy Bypass -File scripts\uninstall-autostart.ps1
 
 Draait er al een app op poort 4790 (bijvoorbeeld een handmatige `npm start`), dan start de taak er geen tweede naast: hij wacht en probeert het later opnieuw. Stop de handmatige app dan.
 
+De taak onthoudt het pad naar `node.exe`. Draai `install-autostart` opnieuw na een Node-upgrade.
+
+## Controle vóór de stream
+
+Open <http://127.0.0.1:4790/api/status> en kijk naar `twitch`:
+
+- `connected`: goed, de app telt mee.
+- `needs_login`: open <http://localhost:4790/auth/twitch> en log opnieuw in.
+- `error`: kijk in de logs (zie hieronder).
+
+## Problemen oplossen
+
+- **OBS startte vóór de app** en de credits blijven leeg: klik in OBS met rechts op de bron `Credits` en kies **Vernieuwen**.
+- **"De Twitch-gegevens konden niet worden gelezen"**: draai `npm run setup:twitch` opnieuw en log daarna opnieuw in via <http://localhost:4790/auth/twitch>.
+
+## Bijwerken
+
+```
+git pull
+npm install
+npm run build:web
+```
+
+Start daarna de app opnieuw: beëindig de taak `StreamEndCredits` in Taakplanner en voer hem opnieuw uit, of meld je af en weer aan.
+
 ## Logs en data
 
 Alles staat in `%APPDATA%\stream-end-credits` (of de map in `STREAM_CREDITS_DATA_DIR`):
@@ -53,10 +78,12 @@ Alles staat in `%APPDATA%\stream-end-credits` (of de map in `STREAM_CREDITS_DATA
 
 ## Demo
 
-Vul een tijdelijke map met voorbeeldgegevens en start de app daarmee:
+Vul een tijdelijke map met voorbeeldgegevens en start de app daarmee. Stop eerst de gewone app, anders is poort 4790 bezet. In PowerShell:
 
-```
-set STREAM_CREDITS_DATA_DIR=%TEMP%\sec-demo
+```powershell
+$env:STREAM_CREDITS_DATA_DIR = "$env:TEMP\sec-demo"
 node scripts\seed-demo.ts
 npm start
 ```
+
+Open daarna <http://127.0.0.1:4790/overlay?start=load>. De demosessie is afgesloten en blijft nog ruim anderhalf uur zichtbaar. Het script weigert de echte datamap (`%APPDATA%\stream-end-credits`). Sluit het PowerShell-venster als je klaar bent, zodat de variabele verdwijnt.
