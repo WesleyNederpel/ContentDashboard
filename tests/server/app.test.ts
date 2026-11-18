@@ -12,6 +12,8 @@ import { Store } from '../../src/db/store.ts';
 import type { Logger } from '../../src/log.ts';
 import { ChatHub } from '../../src/chat/hub.ts';
 import type { ChatMessage } from '../../src/chat/types.ts';
+import { SessionManager } from '../../src/domain/sessions.ts';
+import { DEFAULT_SETTINGS } from '../../src/domain/settings.ts';
 import { createApp } from '../../src/server/app.ts';
 import type { AppStatus } from '../../src/status.ts';
 import { AuthError, type TwitchAuth } from '../../src/twitch/auth.ts';
@@ -79,6 +81,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
     config,
     log,
     chat,
+    sessions: new SessionManager(store),
     now: () => NOW,
     onTwitchLogin: () => void logins++,
     youtubeAuth: youtubeAuth as unknown as YouTubeAuth | undefined,
@@ -111,6 +114,31 @@ function get(port: number, path: string, headers: Record<string, string> = {}, m
     });
     req.on('error', reject);
     req.end();
+  });
+}
+
+const ORIGIN = (_port: number) => 'http://127.0.0.1:4790';
+function send(
+  port: number,
+  method: string,
+  path: string,
+  body?: string,
+  headers: Record<string, string> = {},
+  origin: string | null = ORIGIN(port),
+): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const h: Record<string, string> = { ...headers };
+    if (origin !== null) h.origin = origin;
+    if (body !== undefined && h['content-type'] === undefined) h['content-type'] = 'application/json';
+    const req = request({ host: '127.0.0.1', port, path, method, headers: h }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () =>
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }),
+      );
+    });
+    req.on('error', reject);
+    req.end(body);
   });
 }
 
@@ -412,9 +440,127 @@ test('GET /overlay serves overlay/index.html from webRoot; paths outside webRoot
   assert.equal((await get(t.port, '/overlay/index.html')).status, 200);
 });
 
-test('non-GET methods are rejected', async () => {
+test('non-GET on a GET-only path is 405', async () => {
   const t = await setup();
-  assert.equal((await get(t.port, '/api/status', {}, 'POST')).status, 405);
+  assert.equal((await send(t.port, 'POST', '/api/status', '{}')).status, 405);
+});
+
+test('PUT /api/settings saves and GET returns it', async () => {
+  const t = await setup();
+  const before = JSON.parse((await get(t.port, '/api/settings')).body);
+  assert.deepEqual(before, DEFAULT_SETTINGS);
+  const next = { ...DEFAULT_SETTINGS, openingTitle: 'Tot de volgende keer', side: 'left' as const };
+  const put = await send(t.port, 'PUT', '/api/settings', JSON.stringify(next));
+  assert.equal(put.status, 200);
+  assert.equal(JSON.parse(put.body).openingTitle, 'Tot de volgende keer');
+  const after = JSON.parse((await get(t.port, '/api/settings')).body);
+  assert.equal(after.openingTitle, 'Tot de volgende keer');
+  assert.equal(after.side, 'left');
+});
+
+test('PUT /api/settings with errors returns 400 and saves nothing', async () => {
+  const t = await setup();
+  const bad = { ...DEFAULT_SETTINGS, accent: 'rood' };
+  const put = await send(t.port, 'PUT', '/api/settings', JSON.stringify(bad));
+  assert.equal(put.status, 400);
+  const parsed = JSON.parse(put.body);
+  assert.ok(Array.isArray(parsed.errors) && parsed.errors.length > 0);
+  assert.equal(t.store.getSetting('credits'), undefined);
+});
+
+test('POST without an Origin header is 403', async () => {
+  const t = await setup();
+  assert.equal((await send(t.port, 'POST', '/api/sessions', undefined, {}, null)).status, 403);
+  assert.equal((await send(t.port, 'PUT', '/api/settings', '{}', {}, null)).status, 403);
+  assert.equal(t.store.getOpenSession(), null);
+});
+
+test('POST with a foreign Origin is 403', async () => {
+  const t = await setup();
+  assert.equal((await send(t.port, 'POST', '/api/sessions', undefined, {}, 'http://evil.example')).status, 403);
+  assert.equal(t.store.getOpenSession(), null);
+});
+
+test('POST /api/sessions starts a manual session and closes the open one', async () => {
+  const t = await setup();
+  const first = t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  const res = await send(t.port, 'POST', '/api/sessions');
+  assert.equal(res.status, 201);
+  const { session } = JSON.parse(res.body);
+  assert.equal(session.origin, 'manual');
+  assert.notEqual(session.id, first);
+  assert.equal(session.endedAt, null);
+  assert.notEqual(t.store.getSession(first)!.endedAt, null);
+  assert.equal(t.store.getOpenSession()!.id, session.id);
+});
+
+test('POST /api/sessions/:id/close closes only the open session (409 otherwise)', async () => {
+  const t = await setup();
+  const old = t.store.openSession('manual', new Date('2026-11-18T10:00:00Z'));
+  t.store.closeSession(old, new Date('2026-11-18T11:00:00Z'));
+  const open = t.store.openSession('manual', new Date('2026-11-18T20:00:00Z'));
+  const testSession = t.store.openSession('manual', new Date('2026-11-18T20:30:00Z'), true);
+  const closedRes = await send(t.port, 'POST', `/api/sessions/${old}/close`);
+  assert.equal(closedRes.status, 409);
+  assert.deepEqual(JSON.parse(closedRes.body), { error: 'Deze sessie is niet open.' });
+  assert.equal((await send(t.port, 'POST', `/api/sessions/${testSession}/close`)).status, 409);
+  assert.equal((await send(t.port, 'POST', '/api/sessions/9999/close')).status, 409);
+  assert.equal(t.store.getOpenSession()!.id, open);
+  const ok = await send(t.port, 'POST', `/api/sessions/${open}/close`);
+  assert.equal(ok.status, 200);
+  assert.notEqual(JSON.parse(ok.body).session.endedAt, null);
+  assert.equal(t.store.getOpenSession(), null);
+});
+
+test('GET /api/sessions skips test sessions', async () => {
+  const t = await setup();
+  const real = t.store.openSession('manual', new Date('2026-11-18T20:00:00Z'));
+  t.store.openSession('manual', new Date('2026-11-18T21:00:00Z'), true);
+  const res = await get(t.port, '/api/sessions');
+  assert.equal(res.status, 200);
+  const { sessions } = JSON.parse(res.body);
+  assert.deepEqual(
+    sessions.map((s: { id: number }) => s.id),
+    [real],
+  );
+});
+
+test('GET /api/sessions/:id lists snapshots; GET /api/snapshots/:id returns one', async () => {
+  const t = await setup();
+  const sid = t.store.openSession('manual', new Date('2026-11-18T20:00:00Z'));
+  const testId = t.store.openSession('manual', new Date('2026-11-18T21:00:00Z'), true);
+  t.store.saveSnapshot(sid, JSON.stringify({ sessionId: sid, marker: 'een' }), new Date('2026-11-18T20:10:00Z'));
+  const res = await get(t.port, `/api/sessions/${sid}`);
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.session.id, sid);
+  assert.equal(body.snapshots.length, 1);
+  assert.equal(body.snapshots[0].createdAt, '2026-11-18T20:10:00.000Z');
+  const snap = await get(t.port, `/api/snapshots/${body.snapshots[0].id}`);
+  assert.equal(snap.status, 200);
+  assert.match(String(snap.headers['content-type']), /application\/json/);
+  assert.deepEqual(JSON.parse(snap.body), { sessionId: sid, marker: 'een' });
+  assert.equal((await get(t.port, '/api/sessions/9999')).status, 404);
+  assert.equal((await get(t.port, `/api/sessions/${testId}`)).status, 404);
+  assert.equal((await get(t.port, '/api/snapshots/9999')).status, 404);
+  assert.equal((await get(t.port, '/api/sessions/abc')).status, 404);
+});
+
+test('DELETE /api/settings is 405', async () => {
+  const t = await setup();
+  const res = await send(t.port, 'DELETE', '/api/settings');
+  assert.equal(res.status, 405);
+  assert.match(String(res.headers.allow), /PUT/);
+  assert.equal((await send(t.port, 'POST', '/api/sessions/1')).status, 405);
+});
+
+test('a broken body never yields 500', async () => {
+  const t = await setup();
+  assert.equal((await send(t.port, 'PUT', '/api/settings', '{nope')).status, 400);
+  const big = JSON.stringify({ x: 'a'.repeat(20 * 1024) });
+  assert.equal((await send(t.port, 'PUT', '/api/settings', big)).status, 413);
+  assert.equal((await send(t.port, 'PUT', '/api/settings', '{}', { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await send(t.port, 'PUT', '/api/settings', '[]')).status, 400);
 });
 
 test('GET /api/status reflects auth state changes after startup', async () => {

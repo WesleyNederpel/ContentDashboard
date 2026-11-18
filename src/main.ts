@@ -85,6 +85,7 @@ const server = createApp({
   config,
   log,
   chat: chatHub,
+  sessions,
   onTwitchLogin: onAuthed,
   youtubeAuth,
   onYouTubeLogin: () => youtubeChat.start(),

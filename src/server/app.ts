@@ -8,7 +8,9 @@ import type { Config } from '../config.ts';
 import type { Store } from '../db/store.ts';
 import { buildCredits, selectSnapshotSession } from '../domain/snapshot.ts';
 import { summarize } from '../domain/summary.ts';
-import { loadSettings } from '../domain/settings.ts';
+import type { SessionManager } from '../domain/sessions.ts';
+import { loadSettings, validateSettings } from '../domain/settings.ts';
+import { BodyError, readJson } from './body.ts';
 import type { Logger } from '../log.ts';
 import type { AppStatus } from '../status.ts';
 import { AuthError, type TwitchAuth } from '../twitch/auth.ts';
@@ -21,6 +23,7 @@ export interface AppDeps {
   config: Config;
   log: Logger;
   chat: ChatHub;
+  sessions: SessionManager;
   now?: () => Date;
   /** Called after a successful Twitch login (the app starts EventSub here). */
   onTwitchLogin?: () => void;
@@ -64,6 +67,10 @@ function sendJson(res: ServerResponse, value: unknown): void {
   send(res, 200, 'application/json; charset=utf-8', JSON.stringify(value));
 }
 
+function sendStatus(res: ServerResponse, status: number, value: unknown, extra: Record<string, string> = {}): void {
+  send(res, status, 'application/json; charset=utf-8', JSON.stringify(value), extra);
+}
+
 function page(title: string, message: string): string {
   return (
     '<!doctype html><html lang="nl"><head><meta charset="utf-8">' +
@@ -90,6 +97,12 @@ export function createApp(deps: AppDeps): Server {
     if (host === undefined) return false;
     const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]!;
     return allowedHosts.has(name.toLowerCase());
+  }
+
+  /** Writes need an Origin from the allowed set (a missing one is not enough) and a good Host. */
+  function writeAllowed(req: IncomingMessage): boolean {
+    const origin = req.headers.origin;
+    return origin !== undefined && allowedOrigins.has(origin) && allowed(req);
   }
 
   // A login lost after startup (failed refresh) shows up here before the chat reader's next check.
@@ -139,15 +152,94 @@ export function createApp(deps: AppDeps): Server {
     }
   }
 
+  function notAllowed(res: ServerResponse, allow: string): void {
+    sendStatus(res, 405, { error: 'Methode niet toegestaan.' }, { allow });
+  }
+
+  /** Settings and session routes. Returns false when the path is not one of them. */
+  async function routeApi(req: IncomingMessage, res: ServerResponse, method: string, path: string): Promise<boolean> {
+    const isRead = method === 'GET' || method === 'HEAD';
+    if (path === '/api/settings') {
+      if (isRead) sendJson(res, loadSettings(store));
+      else if (method === 'PUT') {
+        const result = validateSettings(await readJson(req));
+        if (!result.ok) sendStatus(res, 400, { errors: result.errors });
+        else {
+          store.putSetting('credits', result.settings);
+          sendStatus(res, 200, loadSettings(store));
+        }
+      } else notAllowed(res, 'GET, HEAD, PUT');
+      return true;
+    }
+    if (path === '/api/sessions') {
+      if (isRead) sendJson(res, { sessions: store.listSessions(50).map((s) => summarize(store, s)) });
+      else if (method === 'POST') {
+        const id = deps.sessions.startManual(now());
+        sendStatus(res, 201, { session: summarize(store, store.getSession(id)!) });
+      } else notAllowed(res, 'GET, HEAD, POST');
+      return true;
+    }
+    const one = /^\/api\/sessions\/(\d+)$/.exec(path);
+    if (one) {
+      if (!isRead) {
+        notAllowed(res, 'GET, HEAD');
+        return true;
+      }
+      const session = store.getSession(Number(one[1]));
+      if (!session || session.isTest) sendStatus(res, 404, { error: 'Sessie niet gevonden.' });
+      else
+        sendJson(res, {
+          session: summarize(store, session),
+          snapshots: store.snapshots(session.id).map((s) => ({ id: s.id, createdAt: s.createdAt.toISOString() })),
+        });
+      return true;
+    }
+    const close = /^\/api\/sessions\/(\d+)\/close$/.exec(path);
+    if (close) {
+      if (method !== 'POST') {
+        notAllowed(res, 'POST');
+        return true;
+      }
+      const id = Number(close[1]);
+      const open = store.getOpenSession();
+      if (!open || open.id !== id) {
+        sendStatus(res, 409, { error: 'Deze sessie is niet open.' });
+        return true;
+      }
+      deps.sessions.closeManual(now());
+      sendStatus(res, 200, { session: summarize(store, store.getSession(id)!) });
+      return true;
+    }
+    const snap = /^\/api\/snapshots\/(\d+)$/.exec(path);
+    if (snap) {
+      if (!isRead) {
+        notAllowed(res, 'GET, HEAD');
+        return true;
+      }
+      const row = store.getSnapshot(Number(snap[1]));
+      const owner = row ? store.getSession(row.sessionId) : null;
+      if (!row || (owner && owner.isTest)) sendStatus(res, 404, { error: 'Momentopname niet gevonden.' });
+      else send(res, 200, 'application/json; charset=utf-8', row.json);
+      return true;
+    }
+    return false;
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!allowed(req)) return send(res, 403, 'text/plain; charset=utf-8', 'Niet toegestaan');
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return send(res, 405, 'text/plain; charset=utf-8', 'Methode niet toegestaan', { allow: 'GET, HEAD' });
-    }
+    const method = req.method ?? 'GET';
+    const isRead = method === 'GET' || method === 'HEAD';
+    if (!isRead && !writeAllowed(req)) return send(res, 403, 'text/plain; charset=utf-8', 'Niet toegestaan');
     const url = req.url ?? '/';
     const q = url.indexOf('?');
     const path = q === -1 ? url : url.slice(0, q);
     const query = new URLSearchParams(q === -1 ? '' : url.slice(q + 1));
+
+    const api = await routeApi(req, res, method, path);
+    if (api) return;
+    if (!isRead) {
+      return send(res, 405, 'text/plain; charset=utf-8', 'Methode niet toegestaan', { allow: 'GET, HEAD' });
+    }
 
     switch (path) {
       case '/api/credits':
@@ -265,6 +357,10 @@ export function createApp(deps: AppDeps): Server {
 
   const server = createServer((req, res) => {
     route(req, res).catch((e) => {
+      if (e instanceof BodyError) {
+        if (!res.headersSent) sendStatus(res, e.status, { error: e.message });
+        return;
+      }
       log.error('Request failed', { error: errName(e) });
       if (!res.headersSent) send(res, 500, 'text/plain; charset=utf-8', 'Er ging iets mis');
       else res.end();
