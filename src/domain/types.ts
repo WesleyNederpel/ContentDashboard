@@ -34,3 +34,21 @@ export interface ChatCountRow {
   firstAt: Date;
   lastAt: Date;
 }
+
+export type NormalizedEvent =
+  | { kind: 'chat'; externalId: string; user: Person; at: Date }
+  | {
+      kind: 'paid';
+      type: Exclude<PaidType, 'donation'>;
+      externalId: string;
+      user: Person | null;
+      amount: number;
+      at: Date;
+      raw: unknown;
+    }
+  | { kind: 'streamOnline'; startedAt: Date }
+  | { kind: 'streamOffline'; endedAt: Date };
+export interface EventMeta {
+  messageId: string;
+  timestamp: Date;
+}
