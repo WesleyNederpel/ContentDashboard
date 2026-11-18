@@ -63,11 +63,14 @@ export class Ingest {
 
   /**
    * Applies the live state that Helix reports (startedAt, or null when offline) to catch a missed
-   * stream.online or stream.offline. An open session while live is left alone.
+   * stream.online or stream.offline. An open session while live is left alone. A "live" report for a
+   * stream that started before the last session ended is Helix lag after stream.offline and is ignored.
    */
   reconcile(liveStartedAt: Date | null, now: Date): ReconcileResult {
-    if (liveStartedAt === null) return this.#sessions.closeIfOffline() ? 'closed' : 'unchanged';
+    if (liveStartedAt === null) return this.#sessions.closeIfOffline(now) ? 'closed' : 'unchanged';
     if (this.#sessions.sessionForChat() !== null) return 'unchanged';
+    const lastEnded = this.#store.getLastClosedSession()?.endedAt;
+    if (lastEnded && liveStartedAt.getTime() <= lastEnded.getTime()) return 'unchanged';
     this.#store.markSeen('twitch', onlineKey(liveStartedAt), now);
     this.#sessions.onStreamOnline(liveStartedAt, now);
     return 'opened';

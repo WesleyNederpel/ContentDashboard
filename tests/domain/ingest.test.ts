@@ -144,8 +144,23 @@ test('reconcile: not live closes an open session, live with none open opens one'
   assert.equal(ingest.handle({ kind: 'streamOnline', startedAt }, now), 'duplicate');
   const chat = ev('channel.chat.message');
   assert.equal(ingest.handle(chat, now), 'stored');
-  assert.equal(ingest.reconcile(null, now), 'closed');
+  // Within 10 min of going live, Helix "offline" is treated as lag.
+  assert.equal(ingest.reconcile(null, now), 'unchanged');
+  const later = new Date(now.getTime() + 15 * 60_000);
+  assert.equal(ingest.reconcile(null, later), 'closed');
   assert.equal(store.getOpenSession(), null);
   assert.deepEqual(store.getSession(open.id)!.endedAt, chat.kind === 'chat' ? chat.at : null);
-  assert.equal(ingest.reconcile(null, now), 'unchanged');
+  assert.equal(ingest.reconcile(null, later), 'unchanged');
+});
+
+test('reconcile: a lagging "live" report for a stream that already ended does not reopen it', () => {
+  const { store, ingest } = setup();
+  const startedAt = new Date('2026-11-18T18:00:00Z');
+  const endedAt = new Date('2026-11-18T19:58:00Z');
+  assert.equal(ingest.handle({ kind: 'streamOnline', startedAt }, startedAt), 'stored');
+  const id = store.getOpenSession()!.id;
+  assert.equal(ingest.handle({ kind: 'streamOffline', endedAt }, endedAt), 'stored');
+  assert.equal(ingest.reconcile(startedAt, now), 'unchanged');
+  assert.equal(store.getOpenSession(), null);
+  assert.deepEqual(store.getSession(id)!.endedAt, endedAt);
 });

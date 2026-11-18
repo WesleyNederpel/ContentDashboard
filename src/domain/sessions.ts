@@ -3,6 +3,9 @@ import type { Store } from '../db/store.ts';
 export const REOPEN_WINDOW_MS = 15 * 60_000;
 export const IMPLICIT_PROMOTE_MS = 30 * 60_000;
 export const STALE_MS = 12 * 3_600_000;
+/** Helix /streams can still say "offline" for a few minutes after going live. */
+export const LIVE_GRACE_MS = 10 * 60_000;
+const LAST_ONLINE_KEY = 'sessions.lastOnlineAt';
 
 export class SessionManager {
   readonly #store: Store;
@@ -13,6 +16,7 @@ export class SessionManager {
 
   /** Applies the StreamOnline rules and returns the id of the session that is now open. */
   onStreamOnline(startedAt: Date, now: Date): number {
+    this.#store.setState(LAST_ONLINE_KEY, now.toISOString());
     const open = this.#store.getOpenSession();
     // A session closed here because its stream.offline was missed belongs to an earlier stream: never reopen it.
     let missedId: number | null = null;
@@ -41,11 +45,15 @@ export class SessionManager {
 
   /**
    * Reconcile when Twitch says the channel is not live: an open non-implicit session missed its
-   * stream.offline and is closed at its last activity. Implicit sessions (paid before going live) stay.
+   * stream.offline and is closed at its last activity. Implicit sessions (paid before going live) stay,
+   * and so does a session that went live (or was reopened) less than LIVE_GRACE_MS ago: Helix lags.
    */
-  closeIfOffline(): boolean {
+  closeIfOffline(now: Date): boolean {
     const open = this.#store.getOpenSession();
     if (!open || open.origin === 'implicit') return false;
+    const lastOnline = this.#store.getState(LAST_ONLINE_KEY);
+    const wentLive = Math.max(open.startedAt.getTime(), lastOnline ? Date.parse(lastOnline) : 0);
+    if (now.getTime() - wentLive < LIVE_GRACE_MS) return false;
     this.#store.closeSession(open.id, this.#store.lastActivityAt(open.id) ?? open.startedAt);
     return true;
   }

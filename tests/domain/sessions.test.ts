@@ -126,18 +126,35 @@ test('closeIfOffline closes an open non-implicit session at its last activity, k
   const { store, mgr } = setup();
   const id = mgr.onStreamOnline(min(0), min(0));
   store.incrementChat(id, anna, min(50));
-  assert.equal(mgr.closeIfOffline(), true);
+  assert.equal(mgr.closeIfOffline(hour(2)), true);
   assert.deepEqual(store.getSession(id)!.endedAt, min(50));
-  assert.equal(mgr.closeIfOffline(), false);
+  assert.equal(mgr.closeIfOffline(hour(2)), false);
 
   const implicit = mgr.sessionForPaid(hour(5));
-  assert.equal(mgr.closeIfOffline(), false);
+  assert.equal(mgr.closeIfOffline(hour(5)), false);
   assert.equal(store.getSession(implicit)!.endedAt, null);
 
   mgr.onStreamOffline(hour(6));
   const quiet = mgr.onStreamOnline(hour(8), hour(8));
-  assert.equal(mgr.closeIfOffline(), true);
+  assert.equal(mgr.closeIfOffline(hour(9)), true);
   assert.deepEqual(store.getSession(quiet)!.endedAt, hour(8));
+});
+
+test('closeIfOffline leaves a session alone within 10 min of going live (Helix /streams lag)', () => {
+  const { store, mgr } = setup();
+  const id = mgr.onStreamOnline(min(0), min(1));
+  assert.equal(mgr.closeIfOffline(min(6)), false);
+  assert.equal(store.getSession(id)!.endedAt, null);
+  assert.equal(mgr.closeIfOffline(min(12)), true);
+});
+
+test('closeIfOffline leaves a just-reopened session alone (old startedAt, fresh stream.online)', () => {
+  const { store, mgr } = setup();
+  const id = mgr.onStreamOnline(min(0), min(0));
+  mgr.onStreamOffline(hour(2));
+  assert.equal(mgr.onStreamOnline(min(125), min(125)), id);
+  assert.equal(mgr.closeIfOffline(min(130)), false);
+  assert.equal(store.getSession(id)!.endedAt, null);
 });
 
 test('a closed implicit session is never reopened', () => {
