@@ -1,21 +1,28 @@
 import type { Config } from '../config.ts';
 import type { Ingest } from '../domain/ingest.ts';
 import type { Logger } from '../log.ts';
+import { TWITCH_CHAT_TYPES } from '../chat/twitch.ts';
 import type { AppStatus } from '../status.ts';
 import type { TwitchAuth } from './auth.ts';
 import { normalize } from './normalize.ts';
 
 type Condition = (broadcasterId: string) => Record<string, string>;
 const broadcaster: Condition = (id) => ({ broadcaster_user_id: id });
+const broadcasterAndUser: Condition = (id) => ({ broadcaster_user_id: id, user_id: id });
 
 export const SUBSCRIPTIONS: ReadonlyArray<{ type: string; version: '1'; condition: Condition }> = [
-  { type: 'channel.chat.message', version: '1', condition: (id) => ({ broadcaster_user_id: id, user_id: id }) },
+  { type: 'channel.chat.message', version: '1', condition: broadcasterAndUser },
   { type: 'channel.subscribe', version: '1', condition: broadcaster },
   { type: 'channel.subscription.message', version: '1', condition: broadcaster },
   { type: 'channel.subscription.gift', version: '1', condition: broadcaster },
   { type: 'channel.cheer', version: '1', condition: broadcaster },
   { type: 'stream.online', version: '1', condition: broadcaster },
   { type: 'stream.offline', version: '1', condition: broadcaster },
+  // Chat overlay only: moderation and notifications, never part of the credits.
+  { type: 'channel.chat.message_delete', version: '1', condition: broadcasterAndUser },
+  { type: 'channel.chat.clear_user_messages', version: '1', condition: broadcasterAndUser },
+  { type: 'channel.chat.clear', version: '1', condition: broadcasterAndUser },
+  { type: 'channel.chat.notification', version: '1', condition: broadcasterAndUser },
 ];
 
 export interface SocketLike {
@@ -31,6 +38,8 @@ export interface EventSubDeps {
   status: AppStatus;
   log: Logger;
   config: Config;
+  /** Receives every chat-related notification (channel.chat.message and the chat-only types). */
+  chat?: (type: string, event: unknown) => void;
   connect?: (url: string) => SocketLike;
   fetch?: typeof fetch;
   now?: () => Date;
@@ -92,6 +101,7 @@ export class EventSubClient {
   readonly #status: AppStatus;
   readonly #log: Logger;
   readonly #config: Config;
+  readonly #chat: ((type: string, event: unknown) => void) | undefined;
   readonly #connect: (url: string) => SocketLike;
   readonly #fetch: typeof fetch;
   readonly #now: () => Date;
@@ -113,6 +123,7 @@ export class EventSubClient {
     this.#status = deps.status;
     this.#log = deps.log;
     this.#config = deps.config;
+    this.#chat = deps.chat;
     this.#connect = deps.connect ?? ((url) => new WebSocket(url) as unknown as SocketLike);
     this.#fetch = deps.fetch ?? fetch;
     this.#now = deps.now ?? (() => new Date());
@@ -351,6 +362,16 @@ export class EventSubClient {
     const broadcasterId = this.#auth.userId;
     const messageId = meta.message_id;
     const timestamp = typeof meta.message_timestamp === 'string' ? new Date(meta.message_timestamp) : null;
+    const chatOnly = TWITCH_CHAT_TYPES.has(type);
+    if (this.#chat && (chatOnly || type === 'channel.chat.message')) {
+      try {
+        this.#chat(type, payload.event);
+      } catch (e) {
+        this.#log.error('Chat handling failed', { type, error: errName(e) });
+      }
+    }
+    // Chat-only types never feed the credits and are not "unknown" either.
+    if (chatOnly) return;
     const event =
       broadcasterId && typeof messageId === 'string' && timestamp && type !== 'invalid'
         ? normalize(type, payload.event, { messageId, timestamp }, broadcasterId)

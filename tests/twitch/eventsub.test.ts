@@ -65,6 +65,7 @@ function setup(
     refreshResult?: boolean;
     refreshThrows?: boolean;
     streams?: StreamsReply;
+    chat?: (type: string, event: unknown) => void;
   } = {},
 ) {
   mock.timers.enable({ apis: ['setTimeout'] });
@@ -115,6 +116,7 @@ function setup(
   const client = new EventSubClient({
     auth: auth as unknown as TwitchAuth,
     ingest,
+    chat: opts.chat,
     status,
     log,
     config: { ...loadConfig({ STREAM_CREDITS_DATA_DIR: 'x' }), helixUrl: HELIX, eventsubUrl: ES_URL },
@@ -133,7 +135,7 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
 };
 
-test('on session_welcome creates all 7 subscriptions', async () => {
+test('on session_welcome creates all 11 subscriptions', async () => {
   const t = setup();
   t.client.start();
   assert.equal(t.sockets.length, 1);
@@ -141,8 +143,8 @@ test('on session_welcome creates all 7 subscriptions', async () => {
   assert.equal(t.status.twitch, 'connecting');
   t.sockets[0]!.emit(welcome('SESS1'));
   await flush();
-  assert.equal(t.calls.length, 7);
-  assert.equal(SUBSCRIPTIONS.length, 7);
+  assert.equal(t.calls.length, 11);
+  assert.equal(SUBSCRIPTIONS.length, 11);
   for (const [i, sub] of SUBSCRIPTIONS.entries()) {
     const c = t.calls[i]!;
     assert.equal(c.url, `${HELIX}/eventsub/subscriptions`);
@@ -165,6 +167,10 @@ test('on session_welcome creates all 7 subscriptions', async () => {
       'channel.cheer',
       'stream.online',
       'stream.offline',
+      'channel.chat.message_delete',
+      'channel.chat.clear_user_messages',
+      'channel.chat.clear',
+      'channel.chat.notification',
     ],
   );
   assert.deepEqual(t.calls[0]!.body.condition, { broadcaster_user_id: BROADCASTER, user_id: BROADCASTER });
@@ -222,7 +228,7 @@ test('no message within keepalive_timeout_seconds → reconnect and resubscribe'
   t.client.start();
   t.sockets[0]!.emit(welcome('S1', 10));
   await flush();
-  assert.equal(t.calls.length, 7);
+  assert.equal(t.calls.length, 11);
   mock.timers.tick(11_999);
   t.sockets[0]!.emit(keepaliveMsg); // resets the timer
   mock.timers.tick(11_999);
@@ -235,8 +241,8 @@ test('no message within keepalive_timeout_seconds → reconnect and resubscribe'
   assert.equal(t.sockets.length, 2);
   t.sockets[1]!.emit(welcome('S2', 10));
   await flush();
-  assert.equal(t.calls.length, 14);
-  assert.equal(t.calls[7]!.body.transport.session_id, 'S2');
+  assert.equal(t.calls.length, 22);
+  assert.equal(t.calls[11]!.body.transport.session_id, 'S2');
   assert.equal(t.status.twitch, 'connected');
 });
 
@@ -255,7 +261,7 @@ test('session_reconnect opens reconnect_url, closes the old socket after the new
   t.sockets[1]!.emit(welcome('S1'));
   await flush();
   assert.equal(t.sockets[0]!.closed, true);
-  assert.equal(t.calls.length, 7);
+  assert.equal(t.calls.length, 11);
   assert.equal(t.status.twitch, 'connected');
   // the new socket is now the live one
   t.sockets[1]!.emit(fixture('channel.cheer'));
@@ -294,7 +300,7 @@ test('401 from Helix → auth.refresh() then retry once', async () => {
   t.sockets[0]!.emit(welcome('S'));
   await flush();
   assert.equal(t.refreshes(), 1);
-  assert.equal(t.calls.length, 8); // first sub twice, then 6 more
+  assert.equal(t.calls.length, 12); // first sub twice, then 10 more
   assert.equal(t.status.twitch, 'connected');
 });
 
@@ -371,7 +377,7 @@ test('auth state error at start still connects, status stays error until connect
   assert.equal(t.status.twitch, 'error');
   t.sockets[0]!.emit(welcome('S'));
   await flush();
-  assert.equal(t.calls.length, 7);
+  assert.equal(t.calls.length, 11);
   assert.equal(t.status.twitch, 'connected');
 });
 
@@ -449,7 +455,7 @@ test('409 (already exists) counts as an active subscription', async () => {
   t.client.start();
   t.sockets[0]!.emit(welcome('S'));
   await flush();
-  assert.equal(t.calls.length, 7);
+  assert.equal(t.calls.length, 11);
   assert.equal(t.status.twitch, 'connected');
 });
 
@@ -459,7 +465,7 @@ test('a permanently rejected type (400/403/404) is logged once and the other typ
     t.client.start();
     t.sockets[0]!.emit(welcome('S'));
     await flush();
-    assert.equal(t.calls.length, 7, `all types attempted for ${code}`);
+    assert.equal(t.calls.length, 11, `all types attempted for ${code}`);
     assert.equal(t.status.twitch, 'connected');
     const warned = t.lines.filter((l) => l.includes('not accepted'));
     assert.equal(warned.length, 1);
@@ -472,7 +478,7 @@ test('a permanently rejected type (400/403/404) is logged once and the other typ
 });
 
 test('a permanently rejected type is logged only once across reconnects', async () => {
-  const t = setup({ fetchStatuses: [202, 202, 202, 202, 404, 202, 202, 202, 202, 202, 202, 404] });
+  const t = setup({ fetchStatuses: [202, 202, 202, 202, 404, 202, 202, 202, 202, 202, 202, 202, 202, 202, 202, 404] });
   t.client.start();
   t.sockets[0]!.emit(welcome('S1'));
   await flush();
@@ -480,23 +486,23 @@ test('a permanently rejected type is logged only once across reconnects', async 
   mock.timers.tick(1000);
   t.sockets[1]!.emit(welcome('S2'));
   await flush();
-  assert.equal(t.calls.length, 14);
+  assert.equal(t.calls.length, 22);
   assert.equal(t.lines.filter((l) => l.includes('not accepted')).length, 1);
   assert.equal(t.status.twitch, 'connected');
 });
 
 test('all types rejected permanently → status error and no reconnect loop', async () => {
-  const t = setup({ fetchStatuses: [403, 403, 403, 403, 403, 403, 403] });
+  const t = setup({ fetchStatuses: Array(11).fill(403) });
   t.client.start();
   t.sockets[0]!.emit(welcome('S'));
   await flush();
-  assert.equal(t.calls.length, 7);
+  assert.equal(t.calls.length, 11);
   assert.equal(t.status.twitch, 'error');
   assert.deepEqual(t.reconciled, []);
   mock.timers.tick(120_000);
   await flush();
   assert.equal(t.sockets.length, 1);
-  assert.equal(t.calls.length, 7);
+  assert.equal(t.calls.length, 11);
 });
 
 test('429 or 5xx on a subscription → reconnect with backoff', async () => {
@@ -545,4 +551,88 @@ test('a reconnect does not open a socket once the client ID is gone', async () =
   assert.equal(t.status.twitch, 'error');
   mock.timers.tick(120_000);
   assert.equal(t.sockets.length, 1);
+});
+
+test('the four chat-only types are subscribed with broadcaster and user condition', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  const chatOnly = ['channel.chat.message_delete', 'channel.chat.clear_user_messages', 'channel.chat.clear', 'channel.chat.notification'];
+  for (const type of chatOnly) {
+    const c = t.calls.find((x) => x.body.type === type);
+    assert.ok(c, type);
+    assert.equal(c.body.version, '1');
+    assert.deepEqual(c.body.condition, { broadcaster_user_id: BROADCASTER, user_id: BROADCASTER });
+  }
+});
+
+test('chat sink receives channel.chat.message and ingest still gets it', async () => {
+  const seen: Array<[string, unknown]> = [];
+  const t = setup({ chat: (type, event) => void seen.push([type, event]) });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  const msg = fixture('channel.chat.message');
+  t.sockets[0]!.emit(msg);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]![0], 'channel.chat.message');
+  assert.deepEqual(seen[0]![1], msg.payload.event);
+  assert.equal(t.handled.length, 1);
+});
+
+test('chat-only types reach the sink, not ingest, and are not logged as ignored', async () => {
+  const seen: string[] = [];
+  const t = setup({ chat: (type) => void seen.push(type) });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  for (const name of ['channel.chat.message_delete', 'channel.chat.clear', 'channel.chat.clear_user_messages', 'channel.chat.notification.watch_streak']) {
+    t.sockets[0]!.emit(fixture(name));
+  }
+  assert.deepEqual(seen, ['channel.chat.message_delete', 'channel.chat.clear', 'channel.chat.clear_user_messages', 'channel.chat.notification']);
+  assert.equal(t.handled.length, 0);
+  assert.ok(!t.lines.some((l) => l.includes('ignored')));
+});
+
+test('chat-only types without a sink are dropped silently', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  t.sockets[0]!.emit(fixture('channel.chat.message_delete'));
+  assert.equal(t.handled.length, 0);
+  assert.ok(!t.lines.some((l) => l.includes('ignored')));
+});
+
+test('a throwing chat sink does not stop ingest or the connection and logs no content', async () => {
+  const t = setup({
+    chat: () => {
+      throw new TypeError('SECRET CHAT TEXT');
+    },
+  });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  t.sockets[0]!.emit(fixture('channel.chat.message'));
+  assert.equal(t.handled.length, 1);
+  const errs = t.lines.filter((l) => l.includes('Chat handling failed'));
+  assert.equal(errs.length, 1);
+  assert.ok(errs[0]!.includes('channel.chat.message') && errs[0]!.includes('TypeError'));
+  assert.ok(!t.lines.some((l) => l.includes('SECRET CHAT TEXT')));
+  assert.equal(t.sockets[0]!.closed, false);
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('403 on channel.chat.notification leaves the other 10 active', async () => {
+  const statuses = Array(11).fill(202);
+  statuses[10] = 403;
+  const t = setup({ fetchStatuses: statuses });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.calls.length, 11);
+  assert.equal(t.calls[10]!.body.type, 'channel.chat.notification');
+  assert.equal(t.status.twitch, 'connected');
+  assert.equal(t.lines.filter((l) => l.includes('not accepted')).length, 1);
 });
