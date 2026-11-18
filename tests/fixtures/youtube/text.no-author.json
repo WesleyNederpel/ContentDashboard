@@ -1,0 +1,16 @@
+{
+  "kind": "youtube#liveChatMessage",
+  "etag": "etag-text.no-author",
+  "id": "msg-8",
+  "snippet": {
+    "type": "textMessageEvent",
+    "liveChatId": "live-chat-id-1",
+    "authorChannelId": "UCauthor0000000000000001",
+    "publishedAt": "2026-11-18T19:00:00.000000+00:00",
+    "hasDisplayContent": true,
+    "displayMessage": "Hallo allemaal!",
+    "textMessageDetails": {
+      "messageText": "Hallo allemaal!"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "kind": "youtube#liveChatMessage",
+  "etag": "etag-text.empty",
+  "id": "msg-7",
+  "snippet": {
+    "type": "textMessageEvent",
+    "liveChatId": "live-chat-id-1",
+    "authorChannelId": "UCauthor0000000000000001",
+    "publishedAt": "2026-11-18T19:00:00.000000+00:00",
+    "hasDisplayContent": true,
+    "displayMessage": ""
+  },
+  "authorDetails": {
+    "channelId": "UCauthor0000000000000001",
+    "channelUrl": "http://www.youtube.com/channel/UCauthor0000000000000001",
+    "displayName": "Kijker Een",
+    "profileImageUrl": "https://yt3.ggpht.com/example",
+    "isVerified": false,
+    "isChatOwner": false,
+    "isChatSponsor": false,
+    "isChatModerator": false
+  }
+}
