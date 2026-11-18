@@ -443,3 +443,74 @@ test('a failed reconcile call is logged by status or error name and ignored', as
     mock.timers.reset();
   }
 });
+
+test('409 (already exists) counts as an active subscription', async () => {
+  const t = setup({ fetchStatuses: [409] });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.calls.length, 7);
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('a permanently rejected type (400/403/404) is logged once and the other types stay active', async () => {
+  for (const code of [400, 403, 404]) {
+    const t = setup({ fetchStatuses: [202, 202, 202, 202, code] }); // channel.cheer rejected
+    t.client.start();
+    t.sockets[0]!.emit(welcome('S'));
+    await flush();
+    assert.equal(t.calls.length, 7, `all types attempted for ${code}`);
+    assert.equal(t.status.twitch, 'connected');
+    const warned = t.lines.filter((l) => l.includes('not accepted'));
+    assert.equal(warned.length, 1);
+    assert.ok(warned[0]!.includes('channel.cheer') && warned[0]!.includes(String(code)));
+    mock.timers.tick(11_000); // less than the keepalive watchdog (12 s)
+    assert.equal(t.sockets.length, 1, 'no reconnect');
+    assert.equal(t.sockets[0]!.closed, false);
+    mock.timers.reset();
+  }
+});
+
+test('a permanently rejected type is logged only once across reconnects', async () => {
+  const t = setup({ fetchStatuses: [202, 202, 202, 202, 404, 202, 202, 202, 202, 202, 202, 404] });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S1'));
+  await flush();
+  t.sockets[0]!.drop();
+  mock.timers.tick(1000);
+  t.sockets[1]!.emit(welcome('S2'));
+  await flush();
+  assert.equal(t.calls.length, 14);
+  assert.equal(t.lines.filter((l) => l.includes('not accepted')).length, 1);
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('all types rejected permanently → status error and no reconnect loop', async () => {
+  const t = setup({ fetchStatuses: [403, 403, 403, 403, 403, 403, 403] });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.calls.length, 7);
+  assert.equal(t.status.twitch, 'error');
+  assert.deepEqual(t.reconciled, []);
+  mock.timers.tick(120_000);
+  await flush();
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.calls.length, 7);
+});
+
+test('429 or 5xx on a subscription → reconnect with backoff', async () => {
+  for (const code of [429, 500, 503]) {
+    const t = setup({ fetchStatuses: [202, code] });
+    t.client.start();
+    t.sockets[0]!.emit(welcome('S'));
+    await flush();
+    assert.equal(t.calls.length, 2);
+    assert.equal(t.status.twitch, 'error');
+    mock.timers.tick(999);
+    assert.equal(t.sockets.length, 1);
+    mock.timers.tick(1);
+    assert.equal(t.sockets.length, 2);
+    mock.timers.reset();
+  }
+});

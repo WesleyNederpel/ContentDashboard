@@ -39,8 +39,12 @@ export interface EventSubDeps {
 }
 
 type Timer = ReturnType<typeof setTimeout>;
-/** auth: no usable token (refresh failed or unavailable); rejected: 401 again after a refresh. */
-type SubResult = 'ok' | 'auth' | 'rejected' | 'failed';
+/**
+ * auth: no usable token (refresh failed or unavailable); rejected: 401 again after a refresh;
+ * permanent: Twitch refuses this type (400/403/404), retrying will not help; failed: transient.
+ */
+type SubResult = 'ok' | 'auth' | 'rejected' | 'permanent' | 'failed';
+const PERMANENT_STATUSES = new Set([400, 403, 404]);
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
@@ -350,10 +354,16 @@ export class EventSubClient {
   }
 
   async #subscribeAll(sock: SocketLike, sessionId: string): Promise<void> {
+    let active = 0;
     for (const sub of SUBSCRIPTIONS) {
       const result = await this.#createSubscription(sub, sessionId);
       if (this.#current !== sock || !this.#running) return;
-      if (result === 'ok') continue;
+      if (result === 'ok') {
+        active++;
+        continue;
+      }
+      // One refused type must not stop the others from collecting events.
+      if (result === 'permanent') continue;
       if (result === 'rejected') {
         this.#log.error('Twitch rejected the token twice; open /auth/twitch to log in again');
         this.#halt('needs_login');
@@ -364,10 +374,15 @@ export class EventSubClient {
       }
       return;
     }
+    if (active === 0) {
+      this.#log.error('Twitch refused every EventSub subscription; no events are collected');
+      this.#halt('error');
+      return;
+    }
     this.#backoffMs = INITIAL_BACKOFF_MS;
     this.#status.twitchLogin = this.#auth.login;
     this.#status.twitch = 'connected';
-    this.#log.info('EventSub connected', { subscriptions: SUBSCRIPTIONS.length });
+    this.#log.info('EventSub connected', { subscriptions: active, of: SUBSCRIPTIONS.length });
     await this.#reconcileLive(sock);
   }
 
@@ -443,7 +458,14 @@ export class EventSubClient {
         if (refreshed) continue;
         return 'auth';
       }
-      if (res.ok) return 'ok';
+      if (res.ok || res.status === 409) return 'ok';
+      if (PERMANENT_STATUSES.has(res.status)) {
+        this.#warnOnce('refused:' + sub.type, 'EventSub subscription was not accepted; this type stays off', {
+          type: sub.type,
+          status: res.status,
+        });
+        return 'permanent';
+      }
       this.#log.warn('EventSub subscription was not accepted', { type: sub.type, status: res.status });
       return 'failed';
     }
