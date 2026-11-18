@@ -93,7 +93,51 @@ test('open session with recent activity is not stale', () => {
   const { store, mgr } = setup();
   const id = mgr.onStreamOnline(min(0), min(0));
   store.incrementChat(id, anna, hour(12));
-  assert.equal(mgr.onStreamOnline(hour(13), hour(13)), id);
+  assert.equal(mgr.onStreamOnline(min(5), hour(13)), id);
+});
+
+test('online for a stream that started > 15 min after the open session started closes it as a missed offline', () => {
+  const { store, mgr } = setup();
+  const old = mgr.onStreamOnline(min(0), min(0));
+  // Offline was missed; chat after the stream kept the session fresh until just before the next stream.
+  store.incrementChat(old, anna, hour(20));
+  const id = mgr.onStreamOnline(hour(20), hour(20));
+  assert.notEqual(id, old);
+  assert.deepEqual(store.getSession(old)!.endedAt, hour(20));
+  assert.equal(store.getSession(id)!.origin, 'stream_online');
+  assert.deepEqual(store.getSession(id)!.startedAt, hour(20));
+});
+
+test('missed offline without activity closes at startedAt', () => {
+  const { store, mgr } = setup();
+  const old = mgr.onStreamOnline(min(0), min(0));
+  const id = mgr.onStreamOnline(min(16), min(16));
+  assert.notEqual(id, old);
+  assert.deepEqual(store.getSession(old)!.endedAt, min(0));
+});
+
+test('online within 15 min of the open session start keeps it', () => {
+  const { mgr } = setup();
+  const id = mgr.onStreamOnline(min(0), min(0));
+  assert.equal(mgr.onStreamOnline(min(15), min(15)), id);
+});
+
+test('closeIfOffline closes an open non-implicit session at its last activity, keeps implicit ones', () => {
+  const { store, mgr } = setup();
+  const id = mgr.onStreamOnline(min(0), min(0));
+  store.incrementChat(id, anna, min(50));
+  assert.equal(mgr.closeIfOffline(), true);
+  assert.deepEqual(store.getSession(id)!.endedAt, min(50));
+  assert.equal(mgr.closeIfOffline(), false);
+
+  const implicit = mgr.sessionForPaid(hour(5));
+  assert.equal(mgr.closeIfOffline(), false);
+  assert.equal(store.getSession(implicit)!.endedAt, null);
+
+  mgr.onStreamOffline(hour(6));
+  const quiet = mgr.onStreamOnline(hour(8), hour(8));
+  assert.equal(mgr.closeIfOffline(), true);
+  assert.deepEqual(store.getSession(quiet)!.endedAt, hour(8));
 });
 
 test('a closed implicit session is never reopened', () => {

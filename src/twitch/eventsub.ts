@@ -63,6 +63,25 @@ function errName(e: unknown): string {
   return e instanceof Error ? e.name : 'Error';
 }
 
+class UnexpectedResponse extends Error {
+  constructor() {
+    super('Unexpected Helix response shape');
+    this.name = 'UnexpectedResponse';
+  }
+}
+
+/** Helix GET /streams: data[0] with type 'live' and started_at when live, empty data when not. */
+function parseLive(body: unknown): Date | null {
+  if (!isObj(body) || !Array.isArray(body.data)) throw new UnexpectedResponse();
+  const stream: unknown = body.data[0];
+  if (stream === undefined) return null;
+  if (!isObj(stream) || typeof stream.started_at !== 'string') throw new UnexpectedResponse();
+  if (stream.type !== 'live') return null;
+  const startedAt = new Date(stream.started_at);
+  if (Number.isNaN(startedAt.getTime())) throw new UnexpectedResponse();
+  return startedAt;
+}
+
 export class EventSubClient {
   readonly #auth: TwitchAuth;
   readonly #ingest: Ingest;
@@ -349,6 +368,39 @@ export class EventSubClient {
     this.#status.twitchLogin = this.#auth.login;
     this.#status.twitch = 'connected';
     this.#log.info('EventSub connected', { subscriptions: SUBSCRIPTIONS.length });
+    await this.#reconcileLive(sock);
+  }
+
+  /**
+   * stream.online/offline may have been missed (app started mid-stream, offline while disconnected):
+   * ask Helix whether the channel is live and let ingest reconcile. Failures are logged and ignored.
+   */
+  async #reconcileLive(sock: SocketLike): Promise<void> {
+    const broadcasterId = this.#auth.userId;
+    const clientId = this.#auth.clientId;
+    if (!broadcasterId || !clientId) return;
+    let live: Date | null;
+    try {
+      const token = await this.#auth.accessToken();
+      const res = await this.#fetch(`${this.#config.helixUrl}/streams?user_id=${encodeURIComponent(broadcasterId)}`, {
+        headers: { authorization: `Bearer ${token}`, 'client-id': clientId },
+      });
+      if (!res.ok) {
+        this.#log.warn('Stream status check failed; sessions not reconciled', { status: res.status });
+        return;
+      }
+      live = parseLive(await res.json());
+    } catch (e) {
+      this.#log.warn('Stream status check failed; sessions not reconciled', { error: errName(e) });
+      return;
+    }
+    if (this.#current !== sock || !this.#running) return;
+    try {
+      const result = this.#ingest.reconcile(live, this.#now());
+      if (result !== 'unchanged') this.#log.info('Stream session reconciled with Twitch', { result });
+    } catch (e) {
+      this.#log.error('Stream session reconcile failed', { error: errName(e) });
+    }
   }
 
   async #createSubscription(sub: (typeof SUBSCRIPTIONS)[number], sessionId: string): Promise<SubResult> {

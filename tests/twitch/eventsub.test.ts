@@ -56,12 +56,24 @@ interface FetchCall {
   body: any;
 }
 
-function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshResult?: boolean; refreshThrows?: boolean } = {}) {
+type StreamsReply = { status: number; body?: unknown } | 'network';
+
+function setup(
+  opts: {
+    authState?: AuthState;
+    fetchStatuses?: number[];
+    refreshResult?: boolean;
+    refreshThrows?: boolean;
+    streams?: StreamsReply;
+  } = {},
+) {
   mock.timers.enable({ apis: ['setTimeout'] });
   const sockets: FakeSocket[] = [];
   const calls: FetchCall[] = [];
   const lines: string[] = [];
   const handled: NormalizedEvent[] = [];
+  const reconciled: Array<Date | null> = [];
+  const streamCalls: FetchCall[] = [];
   const statuses = [...(opts.fetchStatuses ?? [])];
   let refreshes = 0;
   const push = (m: string, meta?: Record<string, unknown>) => lines.push(`${m} ${JSON.stringify(meta ?? {})}`);
@@ -83,8 +95,20 @@ function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshR
     },
   };
   const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0 };
-  const ingest = { handle: (e: NormalizedEvent) => void handled.push(e) } as unknown as Ingest;
+  const ingest = {
+    handle: (e: NormalizedEvent) => void handled.push(e),
+    reconcile: (live: Date | null) => {
+      reconciled.push(live);
+      return 'unchanged';
+    },
+  } as unknown as Ingest;
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).startsWith(`${HELIX}/streams`)) {
+      streamCalls.push({ url: String(input), headers: new Headers(init?.headers), body: null });
+      const reply = opts.streams ?? { status: 200, body: { data: [] } };
+      if (reply === 'network') throw new TypeError('fetch failed');
+      return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status });
+    }
     calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
     return new Response(null, { status: statuses.shift() ?? 202 });
   }) as typeof fetch;
@@ -102,10 +126,12 @@ function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshR
     fetch: fakeFetch,
     now: () => new Date('2026-11-18T20:00:01Z'),
   });
-  return { client, sockets, calls, lines, handled, status, auth, refreshes: () => refreshes };
+  return { client, sockets, calls, streamCalls, reconciled, lines, handled, status, auth, refreshes: () => refreshes };
 }
 
-const flush = () => new Promise<void>((r) => setImmediate(r));
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+};
 
 test('on session_welcome creates all 7 subscriptions', async () => {
   const t = setup();
@@ -375,4 +401,45 @@ test('a throwing auth.refresh() never rejects; it schedules a reconnect', async 
   assert.equal(t.status.twitch, 'error');
   mock.timers.tick(1000);
   assert.equal(t.sockets.length, 2);
+});
+
+test('after subscribing, a live stream without open session is reconciled via Helix /streams', async () => {
+  const t = setup({ streams: { status: 200, body: { data: [{ type: 'live', started_at: '2026-11-18T19:00:00Z' }] } } });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.streamCalls.length, 1);
+  const c = t.streamCalls[0]!;
+  assert.equal(c.url, `${HELIX}/streams?user_id=${BROADCASTER}`);
+  assert.equal(c.headers.get('authorization'), `Bearer ${SECRET_TOKEN}`);
+  assert.equal(c.headers.get('client-id'), 'client-id-123');
+  assert.deepEqual(t.reconciled, [new Date('2026-11-18T19:00:00Z')]);
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('not live → reconcile with null (closes a session whose offline was missed)', async () => {
+  const t = setup({ streams: { status: 200, body: { data: [] } } });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.deepEqual(t.reconciled, [null]);
+});
+
+test('a failed reconcile call is logged by status or error name and ignored', async () => {
+  for (const streams of [{ status: 503 }, 'network', { status: 200, body: { nope: 1 } }] as StreamsReply[]) {
+    const t = setup({ streams });
+    t.client.start();
+    t.sockets[0]!.emit(welcome('S'));
+    await flush();
+    assert.deepEqual(t.reconciled, []);
+    assert.equal(t.status.twitch, 'connected');
+    const line = t.lines.find((l) => l.includes('Stream status check failed'));
+    assert.ok(line, `logged for ${JSON.stringify(streams)}`);
+    if (streams === 'network') assert.ok(line.includes('TypeError'));
+    else if (streams.status === 503) assert.ok(line.includes('503'));
+    assert.ok(!line.includes(SECRET_TOKEN));
+    mock.timers.tick(120_000);
+    assert.equal(t.sockets.length, 1, 'no reconnect');
+    mock.timers.reset();
+  }
 });

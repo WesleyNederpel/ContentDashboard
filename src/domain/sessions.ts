@@ -14,6 +14,8 @@ export class SessionManager {
   /** Applies the StreamOnline rules and returns the id of the session that is now open. */
   onStreamOnline(startedAt: Date, now: Date): number {
     const open = this.#store.getOpenSession();
+    // A session closed here because its stream.offline was missed belongs to an earlier stream: never reopen it.
+    let missedId: number | null = null;
     if (open?.origin === 'implicit') {
       if (startedAt.getTime() - open.startedAt.getTime() < IMPLICIT_PROMOTE_MS) {
         const earliest = open.startedAt < startedAt ? open.startedAt : startedAt;
@@ -23,16 +25,29 @@ export class SessionManager {
       this.#store.closeSession(open.id, this.#store.lastActivityAt(open.id) ?? open.startedAt);
     } else if (open) {
       const lastActivity = this.#store.lastActivityAt(open.id) ?? open.startedAt;
-      if (now.getTime() - lastActivity.getTime() <= STALE_MS) return open.id;
+      const missedOffline = startedAt.getTime() - open.startedAt.getTime() > REOPEN_WINDOW_MS;
+      if (!missedOffline && now.getTime() - lastActivity.getTime() <= STALE_MS) return open.id;
       this.#store.closeSession(open.id, lastActivity);
+      if (missedOffline) missedId = open.id;
     }
 
     const last = this.#store.getLastClosedSession('implicit');
-    if (last?.endedAt && startedAt.getTime() - last.endedAt.getTime() <= REOPEN_WINDOW_MS) {
+    if (last?.endedAt && last.id !== missedId && startedAt.getTime() - last.endedAt.getTime() <= REOPEN_WINDOW_MS) {
       this.#store.reopenSession(last.id);
       return last.id;
     }
     return this.#store.openSession('stream_online', startedAt);
+  }
+
+  /**
+   * Reconcile when Twitch says the channel is not live: an open non-implicit session missed its
+   * stream.offline and is closed at its last activity. Implicit sessions (paid before going live) stay.
+   */
+  closeIfOffline(): boolean {
+    const open = this.#store.getOpenSession();
+    if (!open || open.origin === 'implicit') return false;
+    this.#store.closeSession(open.id, this.#store.lastActivityAt(open.id) ?? open.startedAt);
+    return true;
   }
 
   onStreamOffline(endedAt: Date): void {

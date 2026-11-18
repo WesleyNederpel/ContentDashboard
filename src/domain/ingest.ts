@@ -3,6 +3,12 @@ import type { SessionManager } from './sessions.ts';
 import type { NormalizedEvent } from './types.ts';
 
 export type IngestResult = 'stored' | 'duplicate' | 'ignored';
+export type ReconcileResult = 'opened' | 'closed' | 'unchanged';
+
+/** stream.online carries no stable id across deliveries; the stream start identifies the broadcast. */
+function onlineKey(startedAt: Date): string {
+  return `stream.online:${startedAt.toISOString()}`;
+}
 
 /**
  * Applies normalized EventSub events to the store. Bots and the own channel are
@@ -21,6 +27,8 @@ export class Ingest {
   handle(e: NormalizedEvent, now: Date): IngestResult {
     switch (e.kind) {
       case 'streamOnline':
+        // A re-delivery must not run the session rules again (it could look like a missed offline).
+        if (!this.#store.markSeen('twitch', onlineKey(e.startedAt), now)) return 'duplicate';
         this.#sessions.onStreamOnline(e.startedAt, now);
         return 'stored';
       case 'streamOffline':
@@ -51,5 +59,17 @@ export class Ingest {
         return inserted ? 'stored' : 'duplicate';
       }
     }
+  }
+
+  /**
+   * Applies the live state that Helix reports (startedAt, or null when offline) to catch a missed
+   * stream.online or stream.offline. An open session while live is left alone.
+   */
+  reconcile(liveStartedAt: Date | null, now: Date): ReconcileResult {
+    if (liveStartedAt === null) return this.#sessions.closeIfOffline() ? 'closed' : 'unchanged';
+    if (this.#sessions.sessionForChat() !== null) return 'unchanged';
+    this.#store.markSeen('twitch', onlineKey(liveStartedAt), now);
+    this.#sessions.onStreamOnline(liveStartedAt, now);
+    return 'opened';
   }
 }

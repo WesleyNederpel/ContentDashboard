@@ -120,3 +120,32 @@ test('streamOnline/streamOffline are passed to the session manager', () => {
   assert.equal(store.getOpenSession(), null);
   assert.deepEqual(store.getSession(open.id)!.endedAt, endedAt);
 });
+
+test('a re-delivered stream.online (same start) is a duplicate and never closes the promoted session', () => {
+  const { store, ingest } = setup();
+  assert.equal(ingest.handle(ev('channel.subscribe'), now), 'stored'); // implicit session before going live
+  const startedAt = new Date(now.getTime() + 20 * 60_000);
+  assert.equal(ingest.handle({ kind: 'streamOnline', startedAt }, now), 'stored');
+  const open = store.getOpenSession()!;
+  assert.equal(open.origin, 'stream_online');
+  assert.equal(ingest.handle({ kind: 'streamOnline', startedAt }, now), 'duplicate');
+  assert.equal(store.getOpenSession()!.id, open.id);
+});
+
+test('reconcile: not live closes an open session, live with none open opens one', () => {
+  const { store, ingest } = setup();
+  const startedAt = new Date('2026-11-18T19:00:00Z');
+  assert.equal(ingest.reconcile(startedAt, now), 'opened');
+  const open = store.getOpenSession()!;
+  assert.equal(open.origin, 'stream_online');
+  assert.deepEqual(open.startedAt, startedAt);
+  assert.equal(ingest.reconcile(startedAt, now), 'unchanged');
+  // The stream.online for this start arriving late changes nothing.
+  assert.equal(ingest.handle({ kind: 'streamOnline', startedAt }, now), 'duplicate');
+  const chat = ev('channel.chat.message');
+  assert.equal(ingest.handle(chat, now), 'stored');
+  assert.equal(ingest.reconcile(null, now), 'closed');
+  assert.equal(store.getOpenSession(), null);
+  assert.deepEqual(store.getSession(open.id)!.endedAt, chat.kind === 'chat' ? chat.at : null);
+  assert.equal(ingest.reconcile(null, now), 'unchanged');
+});
