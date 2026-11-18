@@ -129,11 +129,20 @@ export class EventSubClient {
       this.#halt(state);
       return;
     }
+    if (!this.#hasCredentials()) {
+      // E.g. secrets.bin unreadable: connecting would only fail every 30 s. auth.onRecovered starts us again.
+      this.#halt('error');
+      return;
+    }
     if (this.#running) return;
     this.#running = true;
     this.#backoffMs = INITIAL_BACKOFF_MS;
     this.#status.twitch = state === 'error' ? 'error' : 'connecting';
     this.#open();
+  }
+
+  #hasCredentials(): boolean {
+    return Boolean(this.#auth.clientId && this.#auth.userId);
   }
 
   stop(): void {
@@ -215,6 +224,10 @@ export class EventSubClient {
       if (!this.#running) return;
       if (this.#auth.state !== 'ok' && this.#auth.state !== 'error') {
         this.#halt(this.#auth.state);
+        return;
+      }
+      if (!this.#hasCredentials()) {
+        this.#halt('error');
         return;
       }
       this.#status.twitch = 'connecting';

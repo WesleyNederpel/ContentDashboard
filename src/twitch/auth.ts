@@ -47,6 +47,7 @@ interface TokenResult {
 const STATE_TTL_MS = 10 * 60 * 1000;
 const REFRESH_MARGIN_S = 300;
 const VALIDATE_EVERY_MS = 60 * 60 * 1000;
+const LOAD_RETRY_MS = 5 * 60 * 1000;
 
 // Log lines carry only error names and HTTP statuses, never bodies, tokens or secrets.
 function errName(e: unknown): string {
@@ -58,6 +59,10 @@ export class TwitchAuth {
   userId: string | null = null;
   login: string | null = null;
   clientId: string | null = null;
+  /** secrets.bin exists but cannot be decrypted or parsed; the load is retried every 5 minutes. */
+  secretsUnreadable = false;
+  /** Called once when an unreadable secrets.bin could be loaded after all (the app starts EventSub here). */
+  onRecovered: (() => void) | null = null;
 
   private readonly deps: TwitchAuthDeps;
   private readonly now: () => Date;
@@ -75,10 +80,20 @@ export class TwitchAuth {
     try {
       this.secrets = await this.deps.secrets.load();
     } catch (e) {
-      this.deps.log.error('Twitch secrets could not be read', { error: errName(e) });
+      this.secretsUnreadable = true;
+      this.clientId = null;
       this.state = 'error';
+      this.deps.log.error(
+        'Twitch secrets.bin cannot be read; run "npm run setup:twitch" again. Retrying every 5 minutes.',
+        { error: errName(e) },
+      );
+      this.startLoadRetry();
       return this.state;
     }
+    return this.applyLoaded();
+  }
+
+  private async applyLoaded(): Promise<AuthState> {
     const s = this.secrets;
     if (!s || !s.clientId || !s.clientSecret) {
       this.clientId = null;
@@ -94,6 +109,40 @@ export class TwitchAuth {
     }
     await this.validateAndRefresh();
     return this.state;
+  }
+
+  /** The app keeps running (the overlay must stay available); a later load continues the normal init. */
+  private startLoadRetry(): void {
+    const set = this.deps.setInterval ?? setInterval;
+    const clear = this.deps.clearInterval ?? clearInterval;
+    let busy = false;
+    const timer = set(() => {
+      if (busy) return;
+      busy = true;
+      void this.retryLoad(() => clear(timer)).finally(() => {
+        busy = false;
+      });
+    }, LOAD_RETRY_MS);
+    timer.unref?.();
+  }
+
+  private async retryLoad(stopRetry: () => void): Promise<void> {
+    let secrets: TwitchSecrets | null;
+    try {
+      secrets = await this.deps.secrets.load();
+    } catch {
+      return; // already logged once at startup
+    }
+    stopRetry();
+    this.secrets = secrets;
+    this.secretsUnreadable = false;
+    this.deps.log.info('Twitch secrets.bin could be read after all');
+    try {
+      await this.applyLoaded();
+      this.onRecovered?.();
+    } catch (e) {
+      this.deps.log.error('Twitch start after reading secrets.bin failed', { error: errName(e) });
+    }
   }
 
   loginUrl(): string {

@@ -514,3 +514,35 @@ test('429 or 5xx on a subscription → reconnect with backoff', async () => {
     mock.timers.reset();
   }
 });
+
+test('auth error without client ID or user ID (unreadable secrets) → does not connect, no retry loop', async () => {
+  for (const missing of ['clientId', 'userId'] as const) {
+    const t = setup({ authState: 'error' });
+    const a = t.auth as Record<string, unknown>;
+    a[missing] = null;
+    t.client.start();
+    assert.equal(t.sockets.length, 0);
+    assert.equal(t.status.twitch, 'error');
+    mock.timers.tick(120_000);
+    assert.equal(t.sockets.length, 0);
+    // Once the secrets load, start() connects normally.
+    a[missing] = missing === 'clientId' ? 'client-id-123' : BROADCASTER;
+    t.auth.state = 'ok';
+    t.client.start();
+    assert.equal(t.sockets.length, 1);
+    mock.timers.reset();
+  }
+});
+
+test('a reconnect does not open a socket once the client ID is gone', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.drop();
+  (t.auth as Record<string, unknown>).clientId = null;
+  t.auth.state = 'error';
+  mock.timers.tick(1000);
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.status.twitch, 'error');
+  mock.timers.tick(120_000);
+  assert.equal(t.sockets.length, 1);
+});

@@ -163,6 +163,17 @@ export function createApp(deps: AppDeps): Server {
           session: sessionSummary(),
         });
       case '/auth/twitch': {
+        if (auth.secretsUnreadable) {
+          return send(
+            res,
+            500,
+            'text/html; charset=utf-8',
+            page(
+              'Twitch-gegevens onleesbaar',
+              'De Twitch-gegevens konden niet worden gelezen. Draai `npm run setup:twitch` opnieuw.',
+            ),
+          );
+        }
         try {
           res.writeHead(302, { location: auth.loginUrl(), 'cache-control': 'no-store' });
           return void res.end();

@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { loadConfig } from '../src/config.ts';
-import { SecretStore, dpapiProtector } from '../src/twitch/secrets.ts';
+import { SecretStore, dpapiProtector, saveSetupSecrets } from '../src/twitch/secrets.ts';
 
 const config = loadConfig(process.env);
 const store = new SecretStore(config.secretsPath, dpapiProtector);
@@ -33,10 +33,7 @@ if (!clientId || !clientSecret) {
   process.exit(1);
 }
 
-const existing = await store.load();
-// A new client invalidates old tokens; keep them only when the client ID is unchanged.
-const keep = existing && existing.clientId === clientId ? existing : {};
-await store.save({ ...keep, clientId, clientSecret });
+await saveSetupSecrets(store, clientId, clientSecret, (m) => console.warn(m));
 
 console.log('Opgeslagen (versleuteld met Windows DPAPI).');
 console.log('Start de app en open http://localhost:4790/auth/twitch om in te loggen met je kanaal.');

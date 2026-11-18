@@ -404,3 +404,75 @@ test('handleCallback still succeeds in memory when saving fails', async () => {
     h.cleanup();
   }
 });
+
+test('unreadable secrets.bin: error state with one clear log line, retried every 5 min until it loads', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sec-unreadable-'));
+  try {
+    const path = join(dir, 'secrets.bin');
+    await new SecretStore(path, b64).save({ ...base, accessToken: 'at1', refreshToken: 'rt1' });
+    let broken = true;
+    const flaky: Protector = {
+      protect: (p) => b64.protect(p),
+      async unprotect(d) {
+        if (broken) throw new Error('DPAPI: PowerShell exited with code 1');
+        return b64.unprotect(d);
+      },
+    };
+    const lines: string[] = [];
+    const push = (m: string, meta?: Record<string, unknown>) => lines.push(`${m} ${JSON.stringify(meta ?? {})}`);
+    const intervals: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+    let fetches = 0;
+    const auth = new TwitchAuth({
+      secrets: new SecretStore(path, flaky),
+      fetch: (async () => {
+        fetches++;
+        const body = { client_id: 'cid', login: 'wesleynederpel', user_id: '42', scopes: SCOPE_LIST, expires_in: 10000 };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }) as typeof fetch,
+      log: { info: push, warn: push, error: push },
+      oauthUrl: OAUTH,
+      setInterval: ((fn: () => void, ms: number) => {
+        const t = { fn, ms, cleared: false, unref() {} };
+        intervals.push(t);
+        return t;
+      }) as unknown as typeof setInterval,
+      clearInterval: ((t: { cleared: boolean }) => {
+        t.cleared = true;
+      }) as unknown as typeof clearInterval,
+    });
+    let recovered = 0;
+    auth.onRecovered = () => void recovered++;
+
+    assert.equal(await auth.init(), 'error');
+    assert.equal(auth.secretsUnreadable, true);
+    assert.equal(auth.clientId, null);
+    assert.throws(() => auth.loginUrl(), AuthError);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /secrets\.bin/);
+    assert.match(lines[0]!, /npm run setup:twitch/);
+    assert.match(lines[0]!, /"error":"Error"/);
+    assert.ok(!lines[0]!.includes('PowerShell'), 'only the error name is logged');
+    assert.equal(intervals.length, 1);
+    assert.equal(intervals[0]!.ms, 5 * 60_000);
+
+    intervals[0]!.fn(); // still broken: nothing new in the log
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(lines.length, 1);
+    assert.equal(auth.secretsUnreadable, true);
+    assert.equal(recovered, 0);
+
+    broken = false;
+    intervals[0]!.fn();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(auth.secretsUnreadable, false);
+    assert.equal(auth.state, 'ok');
+    assert.equal(auth.clientId, 'cid');
+    assert.equal(auth.userId, '42');
+    assert.equal(fetches, 1);
+    assert.equal(recovered, 1);
+    assert.equal(intervals[0]!.cleared, true);
+    assert.ok(!lines.join('\n').includes(CLIENT_SECRET));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

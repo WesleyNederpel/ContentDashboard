@@ -8,6 +8,7 @@ import type { spawn } from 'node:child_process';
 import {
   SecretStore,
   createDpapiProtector,
+  saveSetupSecrets,
   dpapiProtector,
   type Protector,
 } from '../../src/twitch/secrets.ts';
@@ -88,4 +89,77 @@ test('dpapiProtector round-trips on Windows', { skip: process.platform !== 'win3
   const enc = await dpapiProtector.protect('round-trip-secret');
   assert.ok(!enc.toString('utf8').includes('round-trip-secret'));
   assert.equal(await dpapiProtector.unprotect(enc), 'round-trip-secret');
+});
+
+test('SecretStore.save writes a temp file and renames it over secrets.bin (atomic)', async () => {
+  const ops: string[] = [];
+  const store = new SecretStore('C:/data/secrets.bin', base64Protector, {
+    async mkdir(p) {
+      ops.push(`mkdir ${p}`);
+    },
+    async writeFile(p) {
+      ops.push(`write ${p}`);
+    },
+    async rename(from, to) {
+      ops.push(`rename ${from} -> ${to}`);
+    },
+  });
+  await store.save({ clientId: 'c', clientSecret: 's' });
+  assert.deepEqual(ops, ['mkdir C:/data', 'write C:/data/secrets.bin.tmp', 'rename C:/data/secrets.bin.tmp -> C:/data/secrets.bin']);
+});
+
+test('SecretStore.save on disk leaves no temp file and replaces the old content', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sec-atomic-'));
+  try {
+    const path = join(dir, 'secrets.bin');
+    const store = new SecretStore(path, base64Protector);
+    await store.save({ clientId: 'a', clientSecret: 'x' });
+    await store.save({ clientId: 'b', clientSecret: 'y' });
+    assert.deepEqual(await store.load(), { clientId: 'b', clientSecret: 'y' });
+    assert.throws(() => readFileSync(path + '.tmp'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('saveSetupSecrets overwrites an unreadable secrets.bin with a Dutch warning', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sec-setup-'));
+  try {
+    const path = join(dir, 'secrets.bin');
+    await new SecretStore(path, base64Protector).save({ clientId: 'old', clientSecret: 'old-secret', refreshToken: 'rt' });
+    let broken = true;
+    const flaky: Protector = {
+      protect: (p) => base64Protector.protect(p),
+      async unprotect(d) {
+        if (broken) throw new Error('DPAPI: PowerShell exited with code 1');
+        return base64Protector.unprotect(d);
+      },
+    };
+    const warnings: string[] = [];
+    const store = new SecretStore(path, flaky);
+    await saveSetupSecrets(store, 'new', 'new-secret', (m) => warnings.push(m));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /secrets\.bin kon niet worden gelezen/);
+    assert.ok(!warnings[0]!.includes('old-secret'));
+    broken = false;
+    assert.deepEqual(await store.load(), { clientId: 'new', clientSecret: 'new-secret' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('saveSetupSecrets keeps tokens only when the client ID is unchanged', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sec-setup-'));
+  try {
+    const store = new SecretStore(join(dir, 'secrets.bin'), base64Protector);
+    const warn = () => assert.fail('no warning expected');
+    const full = { clientId: 'c1', clientSecret: 's1', accessToken: 'at', refreshToken: 'rt', userId: '1', login: 'l' };
+    await store.save(full);
+    await saveSetupSecrets(store, 'c1', 's2', warn);
+    assert.deepEqual(await store.load(), { ...full, clientSecret: 's2' });
+    await saveSetupSecrets(store, 'c2', 's3', warn);
+    assert.deepEqual(await store.load(), { clientId: 'c2', clientSecret: 's3' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

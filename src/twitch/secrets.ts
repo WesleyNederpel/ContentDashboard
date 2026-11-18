@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 export interface TwitchSecrets {
@@ -66,13 +66,24 @@ export function createDpapiProtector(spawnFn: typeof spawn): Protector {
 
 export const dpapiProtector: Protector = createDpapiProtector(spawn);
 
+/** The file operations save() needs; injectable so tests can check the write order. */
+export interface SecretIo {
+  mkdir(path: string, opts: { recursive: true }): Promise<unknown>;
+  writeFile(path: string, data: Buffer): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+}
+
+const nodeIo: SecretIo = { mkdir, writeFile, rename };
+
 export class SecretStore {
   private readonly path: string;
   private readonly protector: Protector;
+  private readonly io: SecretIo;
 
-  constructor(path: string, protector: Protector) {
+  constructor(path: string, protector: Protector, io: SecretIo = nodeIo) {
     this.path = path;
     this.protector = protector;
+    this.io = io;
   }
 
   async load(): Promise<TwitchSecrets | null> {
@@ -86,9 +97,33 @@ export class SecretStore {
     return JSON.parse(await this.protector.unprotect(raw)) as TwitchSecrets;
   }
 
+  /** Atomic: a crash halfway leaves the old file intact instead of a truncated, unreadable one. */
   async save(s: TwitchSecrets): Promise<void> {
     const enc = await this.protector.protect(JSON.stringify(s));
-    await mkdir(dirname(this.path), { recursive: true });
-    await writeFile(this.path, enc);
+    await this.io.mkdir(dirname(this.path), { recursive: true });
+    const tmp = `${this.path}.tmp`;
+    await this.io.writeFile(tmp, enc);
+    await this.io.rename(tmp, this.path);
   }
+}
+
+/**
+ * Used by `npm run setup:twitch`. An unreadable secrets.bin (e.g. made by another Windows user, or
+ * damaged) is overwritten after a warning; tokens survive only when the client ID is unchanged.
+ */
+export async function saveSetupSecrets(
+  store: SecretStore,
+  clientId: string,
+  clientSecret: string,
+  warn: (message: string) => void,
+): Promise<void> {
+  let existing: TwitchSecrets | null = null;
+  try {
+    existing = await store.load();
+  } catch {
+    warn('Het bestaande secrets.bin kon niet worden gelezen; het wordt overschreven. Log daarna opnieuw in via /auth/twitch.');
+  }
+  // A new client invalidates old tokens; keep them only when the client ID is unchanged.
+  const keep = existing && existing.clientId === clientId ? existing : {};
+  await store.save({ ...keep, clientId, clientSecret });
 }

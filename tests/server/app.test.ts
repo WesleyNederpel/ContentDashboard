@@ -192,6 +192,21 @@ test('GET /auth/twitch redirects (302) to auth.loginUrl()', async () => {
   assert.match(res2.body, /setup:twitch/);
 });
 
+test('GET /auth/twitch with an unreadable secrets.bin says so in Dutch (not "nog niet ingesteld")', async () => {
+  const t = await setup({
+    state: 'error',
+    clientId: null,
+    secretsUnreadable: true,
+    loginUrl: () => {
+      throw new AuthError('Twitch is not configured');
+    },
+  });
+  const res = await get(t.port, '/auth/twitch');
+  assert.equal(res.status, 500);
+  assert.match(res.body, /De Twitch-gegevens konden niet worden gelezen\. Draai `npm run setup:twitch` opnieuw\./);
+  assert.doesNotMatch(res.body, /nog niet ingesteld/);
+});
+
 test('GET /auth/twitch/callback shows a Dutch page and starts EventSub on success', async () => {
   const t = await setup();
   const ok = await get(t.port, '/auth/twitch/callback?code=good&state=s');

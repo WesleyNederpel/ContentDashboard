@@ -39,6 +39,8 @@ const status: AppStatus = {
   overlayClients: 0,
 };
 const eventsub = new EventSubClient({ auth, ingest, status, log, config });
+// An unreadable secrets.bin is retried by auth; once it loads, EventSub starts like after a login.
+auth.onRecovered = () => eventsub.start();
 
 const server = createApp({ store, auth, status, config, log, onTwitchLogin: () => eventsub.start() });
 server.on('error', (e) => crash('Server error', e));
