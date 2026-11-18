@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { httpOpenStream, PermanentYtError, QuotaExceeded, type YtPage } from '../../src/youtube/stream.ts';
+import { ChatEnded, httpOpenStream, PermanentYtError, QuotaExceeded, RateLimited, type YtPage } from '../../src/youtube/stream.ts';
 
 const API = 'https://yt.test/youtube/v3';
 
@@ -73,8 +73,8 @@ test('missing items or token are tolerated', async () => {
   assert.deepEqual(pages, [{ items: [], nextPageToken: null }]);
 });
 
-test('quota reasons throw QuotaExceeded', async () => {
-  for (const reason of ['quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded', 'userRateLimitExceeded']) {
+test('daily quota reasons throw QuotaExceeded', async () => {
+  for (const reason of ['quotaExceeded', 'dailyLimitExceeded']) {
     const t = setup([ytError(403, reason)]);
     await assert.rejects(
       take(t.open({ liveChatId: 'c', pageToken: null, token: 'tk', signal: new AbortController().signal }), 1),
@@ -84,8 +84,36 @@ test('quota reasons throw QuotaExceeded', async () => {
   }
 });
 
-test('other 400/403/404 responses throw PermanentYtError', async () => {
-  for (const r of [ytError(400, 'pageTokenInvalid'), ytError(403, 'forbidden'), ytError(403, 'liveChatEnded'), ytError(404, 'liveChatNotFound'), { status: 403 }]) {
+test('short-term rate limits throw RateLimited (transient), not QuotaExceeded', async () => {
+  for (const reason of ['rateLimitExceeded', 'userRateLimitExceeded']) {
+    const t = setup([ytError(403, reason)]);
+    await assert.rejects(
+      take(t.open({ liveChatId: 'c', pageToken: null, token: 'tk', signal: new AbortController().signal }), 1),
+      (e: unknown) => e instanceof RateLimited && !(e instanceof QuotaExceeded) && !(e instanceof PermanentYtError),
+      reason,
+    );
+  }
+});
+
+test('an ended, disabled or missing chat throws ChatEnded with the reason name', async () => {
+  const cases: Array<[Reply, string]> = [
+    [ytError(403, 'liveChatEnded'), 'liveChatEnded'],
+    [ytError(403, 'liveChatDisabled'), 'liveChatDisabled'],
+    [ytError(404, 'liveChatNotFound'), 'liveChatNotFound'],
+    [{ status: 404 }, 'notFound'],
+    [ytError(404, 'something <weird>'), 'notFound'],
+  ];
+  for (const [r, reason] of cases) {
+    const t = setup([r]);
+    await assert.rejects(
+      take(t.open({ liveChatId: 'c', pageToken: null, token: 'tk', signal: new AbortController().signal }), 1),
+      (e: unknown) => e instanceof ChatEnded && e.reason === reason,
+    );
+  }
+});
+
+test('other 400/403 responses throw PermanentYtError', async () => {
+  for (const r of [ytError(400, 'pageTokenInvalid'), ytError(403, 'forbidden'), { status: 403 }]) {
     const t = setup([r]);
     await assert.rejects(
       take(t.open({ liveChatId: 'c', pageToken: null, token: 'tk', signal: new AbortController().signal }), 1),

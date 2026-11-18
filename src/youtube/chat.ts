@@ -4,7 +4,7 @@ import type { AppStatus } from '../status.ts';
 import { AuthError } from '../twitch/auth.ts';
 import type { YouTubeAuth } from './auth.ts';
 import { normalizeYouTubeItem } from './normalize.ts';
-import { checkYtResponse, PermanentYtError, QuotaExceeded, type OpenStream } from './stream.ts';
+import { ChatEnded, checkYtResponse, PermanentYtError, QuotaExceeded, RateLimited, type OpenStream } from './stream.ts';
 
 export interface YouTubeChatDeps {
   auth: YouTubeAuth;
@@ -223,12 +223,22 @@ export class YouTubeChat {
       log.error('YouTube API refused the live chat request; live chat stopped until restart', { error: errName(e) });
       return;
     }
+    if (e instanceof ChatEnded) {
+      // The broadcast is over: the next tick looks for a new one through liveBroadcasts.
+      this.#close();
+      this.#chatId = null;
+      this.#pageToken = null;
+      status.youtube = 'idle';
+      log.info('YouTube live chat ended', { reason: e.reason });
+      return;
+    }
     if (e instanceof AuthError) {
       // auth logs the cause itself; the next tick retries while its state is 'error'.
       status.youtube = this.#d.auth.state === 'needs_login' ? 'needs_login' : 'error';
       return;
     }
-    status.youtube = 'error';
+    // A short-term rate limit is not a failure of the connection: keep the status, just back off.
+    if (!(e instanceof RateLimited)) status.youtube = 'error';
     log.warn('YouTube live chat request failed; retrying', { error: errName(e) });
     if (!retry) return; // a failed lookup is retried by the next tick
     const delay = this.#backoffMs;

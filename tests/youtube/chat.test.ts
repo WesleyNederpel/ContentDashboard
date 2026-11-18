@@ -7,7 +7,7 @@ import type { AppStatus } from '../../src/status.ts';
 import { AuthError } from '../../src/twitch/auth.ts';
 import type { YouTubeAuth, YouTubeAuthState } from '../../src/youtube/auth.ts';
 import { YouTubeChat } from '../../src/youtube/chat.ts';
-import { PermanentYtError, QuotaExceeded, type OpenStream, type YtPage } from '../../src/youtube/stream.ts';
+import { ChatEnded, PermanentYtError, QuotaExceeded, RateLimited, type OpenStream, type YtPage } from '../../src/youtube/stream.ts';
 
 const API = 'https://yt.test/youtube/v3';
 const TOKEN = 'yt-access-token';
@@ -293,6 +293,76 @@ test('quota exceeded during the broadcast lookup is handled the same way', async
   assert.equal(t.status.youtube, 'error');
   await t.tick(60_000 * 5);
   assert.equal(t.calls.length, 1);
+  t.chat.stop();
+});
+
+test('an ended chat goes idle, forgets the chat and connects to the next broadcast at the next tick', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  const s = t.opened[0]!;
+  s.push(page([], 'tok-1'));
+  await flush();
+  t.ctl.broadcasts = { status: 200, body: { items: [] } };
+  s.fail(new ChatEnded('liveChatEnded'));
+  await flush();
+  assert.equal(t.status.youtube, 'idle');
+  assert.deepEqual(
+    t.lines.filter((l) => /ended/i.test(l)),
+    ['YouTube live chat ended {"reason":"liveChatEnded"}'],
+  );
+  await t.tick(30_000);
+  assert.equal(t.opened.length, 1); // no reopen of the ended chat
+  await t.tick(30_000);
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.status.youtube, 'idle');
+
+  t.ctl.broadcasts = { status: 200, body: { items: [{ snippet: { liveChatId: 'chat-2' } }] } };
+  await t.tick(60_000);
+  assert.equal(t.calls.length, 3);
+  assert.equal(t.opened.length, 2);
+  assert.equal(t.opened[1]!.args.liveChatId, 'chat-2');
+  assert.equal(t.opened[1]!.args.pageToken, null);
+  assert.equal(t.status.youtube, 'connected');
+  t.chat.stop();
+});
+
+test('an ended chat of the same broadcast id starts fresh (history skipped again)', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  t.opened[0]!.push(page([], 'tok-1'));
+  await flush();
+  t.opened[0]!.fail(new ChatEnded('notFound'));
+  await flush();
+  await t.tick(60_000);
+  assert.equal(t.opened.length, 2);
+  assert.equal(t.opened[1]!.args.pageToken, null);
+  t.chat.stop();
+});
+
+test('a rate limit backs off and retries the same day without an error status', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  t.opened[0]!.push(page([], 'tok-1'));
+  await flush();
+  t.opened[0]!.fail(new RateLimited('rateLimitExceeded'));
+  await flush();
+  assert.notEqual(t.status.youtube, 'error');
+  await t.tick(4_999);
+  assert.equal(t.opened.length, 1);
+  await t.tick(1);
+  assert.equal(t.opened.length, 2);
+  assert.equal(t.opened[1]!.args.pageToken, 'tok-1');
+  t.opened[1]!.fail(new RateLimited('rateLimitExceeded'));
+  await flush();
+  await t.tick(9_999);
+  assert.equal(t.opened.length, 2);
+  await t.tick(1);
+  assert.equal(t.opened.length, 3);
+  assert.equal(t.status.youtube, 'connected');
+  assert.equal(t.lines.some((l) => /quota/i.test(l)), false);
   t.chat.stop();
 });
 

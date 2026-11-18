@@ -12,11 +12,30 @@ export class QuotaExceeded extends Error {
   }
 }
 
-/** 400/403/404 other than quota: retrying will not help. */
+/** 400/403/404 other than quota, rate limit or an ended chat: retrying will not help. */
 export class PermanentYtError extends Error {
   constructor(message = 'YouTube API refused the request') {
     super(message);
     this.name = 'PermanentYtError';
+  }
+}
+
+/** A short-term rate limit: transient, retried with backoff (unlike the daily quota). */
+export class RateLimited extends Error {
+  constructor(reason: string) {
+    super(`YouTube API rate limit (${reason})`);
+    this.name = 'RateLimited';
+  }
+}
+
+/** The live chat is over (ended, disabled or gone): look for a new broadcast instead of retrying it. */
+export class ChatEnded extends Error {
+  /** One of the fixed CHAT_ENDED_REASONS or 'notFound'; safe to log. */
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`YouTube live chat is over (${reason})`);
+    this.name = 'ChatEnded';
+    this.reason = reason;
   }
 }
 
@@ -37,7 +56,10 @@ export type OpenStream = (a: {
 export type Wait = (ms: number, signal: AbortSignal) => Promise<void>;
 
 // Docs: https://developers.google.com/youtube/v3/docs/errors
-const QUOTA_REASONS = new Set(['quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded', 'userRateLimitExceeded']);
+const QUOTA_REASONS = new Set(['quotaExceeded', 'dailyLimitExceeded']);
+const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
+// Docs: https://developers.google.com/youtube/v3/live/docs/liveChatMessages/list (errors)
+const CHAT_ENDED_REASONS = new Set(['liveChatEnded', 'liveChatDisabled', 'liveChatNotFound']);
 const PERMANENT_STATUSES = new Set([400, 403, 404]);
 // liveChatMessages.list costs 5 units; never poll faster than this, whatever Google suggests.
 const MIN_POLL_MS = 10_000;
@@ -48,8 +70,12 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Throws QuotaExceeded, PermanentYtError or a transient error for a non-2xx response. Bodies never reach logs. */
-export async function checkYtResponse(res: Response): Promise<void> {
+/**
+ * Throws QuotaExceeded, RateLimited, PermanentYtError or a transient error for a non-2xx response.
+ * With chatCall (a liveChatMessages request) an ended/disabled/missing chat throws ChatEnded instead.
+ * Bodies never reach logs; only reason names from the fixed sets above do.
+ */
+export async function checkYtResponse(res: Response, chatCall = false): Promise<void> {
   if (res.ok) return;
   if (PERMANENT_STATUSES.has(res.status)) {
     let reason: unknown = null;
@@ -60,7 +86,11 @@ export async function checkYtResponse(res: Response): Promise<void> {
     } catch {
       // no JSON body: decided by status alone
     }
-    if (res.status === 403 && typeof reason === 'string' && QUOTA_REASONS.has(reason)) throw new QuotaExceeded();
+    const r = typeof reason === 'string' ? reason : '';
+    if (res.status === 403 && QUOTA_REASONS.has(r)) throw new QuotaExceeded();
+    if (res.status === 403 && RATE_LIMIT_REASONS.has(r)) throw new RateLimited(r);
+    if (chatCall && CHAT_ENDED_REASONS.has(r)) throw new ChatEnded(r);
+    if (chatCall && res.status === 404) throw new ChatEnded('notFound');
     throw new PermanentYtError(`YouTube API answered HTTP ${res.status}`);
   }
   throw new TransientYtError(res.status);
@@ -82,7 +112,7 @@ export function httpOpenStream(fetchFn: typeof fetch, apiUrl: string, wait: Wait
         headers: { authorization: `Bearer ${token}` },
         signal,
       });
-      await checkYtResponse(res);
+      await checkYtResponse(res, true);
       const body: unknown = await res.json();
       const o = isObj(body) ? body : {};
       const items = Array.isArray(o.items) ? o.items : [];
