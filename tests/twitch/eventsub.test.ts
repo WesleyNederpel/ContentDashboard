@@ -95,7 +95,7 @@ function setup(
       return ok;
     },
   };
-  const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0, chatClients: 0 };
+  const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0, chatClients: 0, youtube: 'not_configured' };
   const ingest = {
     handle: (e: NormalizedEvent) => void handled.push(e),
     reconcile: (live: Date | null) => {

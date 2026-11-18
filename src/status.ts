@@ -3,4 +3,5 @@ export interface AppStatus {
   twitchLogin: string | null;
   overlayClients: number;
   chatClients: number;
+  youtube: 'not_configured' | 'needs_login' | 'idle' | 'connected' | 'error';
 }

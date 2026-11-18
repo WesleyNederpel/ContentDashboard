@@ -40,7 +40,13 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
   const lines: string[] = [];
   const push = (m: string, meta?: Record<string, unknown>) => lines.push(`${m} ${JSON.stringify(meta ?? {})}`);
   const log: Logger = { info: push, warn: push, error: push };
-  const status: AppStatus = { twitch: 'connected', twitchLogin: 'wesleynederpel', overlayClients: 0, chatClients: 0 };
+  const status: AppStatus = {
+    twitch: 'connected',
+    twitchLogin: 'wesleynederpel',
+    overlayClients: 0,
+    chatClients: 0,
+    youtube: 'idle',
+  };
   const chat = new ChatHub();
   let logins = 0;
   let ytLogins = 0;
@@ -157,6 +163,7 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
     twitchLogin: 'wesleynederpel',
     overlayClients: 0,
     chatClients: 0,
+    youtube: 'idle',
     session: null,
   });
 
@@ -195,6 +202,19 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
     bits: 150,
   });
   assert.ok(!res.body.includes(CLIENT_ID) && !res.body.includes(ACCESS));
+});
+
+test('GET /api/status shows the YouTube chat status and reflects YouTube auth that needs a login', async () => {
+  const t = await setup({}, { state: 'ok' });
+  t.status.youtube = 'connected';
+  t.status.chatClients = 2;
+  let body = JSON.parse((await get(t.port, '/api/status')).body);
+  assert.equal(body.youtube, 'connected');
+  assert.equal(body.chatClients, 2);
+  const lost = await setup({}, { state: 'needs_login' });
+  lost.status.youtube = 'connected';
+  body = JSON.parse((await get(lost.port, '/api/status')).body);
+  assert.equal(body.youtube, 'needs_login');
 });
 
 test('GET /auth/twitch redirects (302) to auth.loginUrl()', async () => {

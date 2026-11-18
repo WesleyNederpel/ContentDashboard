@@ -12,6 +12,10 @@ import { TwitchAuth } from './twitch/auth.ts';
 import { EventSubClient } from './twitch/eventsub.ts';
 import { SecretStore, dpapiProtector } from './twitch/secrets.ts';
 import { listen, startup } from './startup.ts';
+import { YouTubeAuth } from './youtube/auth.ts';
+import { YouTubeChat } from './youtube/chat.ts';
+import type { YouTubeSecrets } from './youtube/secrets.ts';
+import { httpOpenStream } from './youtube/stream.ts';
 
 const config = loadConfig(process.env);
 const log = createLogger(config.logDir);
@@ -39,7 +43,13 @@ const auth = new TwitchAuth({
 });
 
 // 'connecting' while auth.init runs; /api/status also checks auth.starting.
-const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0, chatClients: 0 };
+const status: AppStatus = {
+  twitch: 'connecting',
+  twitchLogin: null,
+  overlayClients: 0,
+  chatClients: 0,
+  youtube: 'not_configured',
+};
 const badges = new BadgeCache({ auth, fetch, log, helixUrl: config.helixUrl });
 const eventsub = new EventSubClient({ auth, ingest, status, log, config, chat: twitchChatSink(chatHub, badges.resolve) });
 // An unreadable secrets.bin is retried by auth; once it loads, EventSub starts like after a login.
@@ -50,7 +60,35 @@ const onAuthed = (): void => {
 };
 auth.onRecovered = onAuthed;
 
-const server = createApp({ store, auth, status, config, log, chat: chatHub, onTwitchLogin: onAuthed });
+// YouTube has its own youtube.bin; like Twitch, it is only read by youtubeAuth.init() after startup.
+const youtubeAuth = new YouTubeAuth({
+  secrets: new SecretStore<YouTubeSecrets>(config.youtubeSecretsPath, dpapiProtector),
+  fetch,
+  log,
+  config,
+});
+const youtubeChat = new YouTubeChat({
+  auth: youtubeAuth,
+  status,
+  log,
+  hub: chatHub,
+  isLive: () => store.getOpenSession() !== null,
+  fetch,
+  openStream: httpOpenStream(fetch, config.youtubeApiUrl),
+  apiUrl: config.youtubeApiUrl,
+});
+
+const server = createApp({
+  store,
+  auth,
+  status,
+  config,
+  log,
+  chat: chatHub,
+  onTwitchLogin: onAuthed,
+  youtubeAuth,
+  onYouTubeLogin: () => youtubeChat.start(),
+});
 
 let stopValidation: () => void = () => {};
 
@@ -58,6 +96,7 @@ function shutdown(signal: string): void {
   log.info(`Received ${signal}; shutting down`);
   stopValidation();
   eventsub.stop();
+  youtubeChat.stop();
   server.close();
   server.closeAllConnections();
   store.close();
@@ -95,3 +134,12 @@ try {
   crash('Startup failed', e);
 }
 log.info('Startup complete', { twitch: status.twitch });
+
+// After Twitch is up: a YouTube failure must never affect it.
+try {
+  await youtubeAuth.init();
+  youtubeChat.start();
+} catch (e) {
+  status.youtube = 'error';
+  log.error('YouTube chat could not start', { error: e instanceof Error ? e.name : 'Error' });
+}

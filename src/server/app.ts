@@ -91,6 +91,12 @@ export function createApp(deps: AppDeps): Server {
     return allowedHosts.has(name.toLowerCase());
   }
 
+  // A login lost after startup (failed refresh) shows up here before the chat reader's next check.
+  function youtubeStatus(): AppStatus['youtube'] {
+    const state = deps.youtubeAuth?.state;
+    return state === 'needs_login' || state === 'not_configured' ? state : status.youtube;
+  }
+
   function sessionSummary() {
     const s = store.getOpenSession();
     if (!s) return null;
@@ -173,6 +179,7 @@ export function createApp(deps: AppDeps): Server {
           twitchLogin: status.twitchLogin,
           overlayClients: status.overlayClients,
           chatClients: status.chatClients,
+          youtube: youtubeStatus(),
           session: sessionSummary(),
         });
       case '/auth/twitch': {
