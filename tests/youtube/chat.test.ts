@@ -99,7 +99,7 @@ function setup(opts: { authState?: YouTubeAuthState; live?: boolean; broadcasts?
   const ctl = {
     live: opts.live ?? true,
     broadcasts: (opts.broadcasts ?? { status: 200, body: { items: [{ snippet: { liveChatId: 'chat-1' } }] } }) as BroadcastReply,
-    clock: new Date(2026, 10, 18, 20, 0, 0),
+    clock: new Date('2026-11-18T20:00:00Z'), // 12:00 Pacific
   };
   const calls: Array<{ url: string; auth: string | null }> = [];
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -145,7 +145,8 @@ test('finds the live chat id and connects', async () => {
   t.chat.start();
   await flush();
   assert.equal(t.calls.length, 1);
-  assert.equal(t.calls[0]!.url, `${API}/liveBroadcasts?part=snippet&mine=true&broadcastStatus=active`);
+  // broadcastStatus is the only filter (Google allows exactly one); broadcastType=all includes "stream now".
+  assert.equal(t.calls[0]!.url, `${API}/liveBroadcasts?part=snippet&broadcastStatus=active&broadcastType=all`);
   assert.equal(t.calls[0]!.auth, `Bearer ${TOKEN}`);
   assert.equal(t.opened.length, 1);
   assert.equal(t.opened[0]!.args.liveChatId, 'chat-1');
@@ -187,6 +188,22 @@ test('the first page of a new chat is skipped; later pages reach the hub', async
   assert.equal(h.length, 1);
   assert.equal(h[0]!.id, 'yt:new-1');
   assert.equal(h[0]!.platform, 'youtube');
+  t.chat.stop();
+});
+
+test('a first page without nextPageToken is still the only page skipped', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  const s = t.opened[0]!;
+  s.push(page([textItem('old-1')], null));
+  await flush();
+  s.push(page([textItem('new-1')], 'tok-1'));
+  await flush();
+  assert.deepEqual(
+    t.hub.history().map((m) => m.id),
+    ['yt:new-1'],
+  );
   t.chat.stop();
 });
 
@@ -265,7 +282,7 @@ test('network errors back off from 5 s doubling up to 60 s', async () => {
   t.chat.stop();
 });
 
-test('quota exceeded: one error log, status error, no calls until the local date changes', async () => {
+test('quota exceeded: one error log, status error, no calls until midnight Pacific Time', async () => {
   const t = setup();
   t.chat.start();
   await flush();
@@ -278,7 +295,14 @@ test('quota exceeded: one error log, status error, no calls until the local date
   assert.equal(t.opened.length, 1);
   assert.equal(t.status.youtube, 'error');
 
-  t.ctl.clock = new Date(2026, 10, 19, 0, 1, 0);
+  // 07:30 UTC on Nov 19 is already Nov 19 in UTC and Europe, but still 23:30 on Nov 18 in Pacific Time.
+  t.ctl.clock = new Date('2026-11-19T07:30:00Z');
+  await t.tick(60_000);
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.status.youtube, 'error');
+
+  // Pacific midnight (PST, UTC-8): the quota has reset.
+  t.ctl.clock = new Date('2026-11-19T08:01:00Z');
   await t.tick(60_000);
   assert.equal(t.calls.length, 2);
   assert.equal(t.opened.length, 2);
@@ -488,4 +512,68 @@ test('a throwing live check never escapes: treated as not live, error name logge
   assert.equal(t.status.youtube, 'idle');
   assert.ok(t.lines.includes('YouTube live check failed'));
   chat.stop();
+});
+
+/** Grows the backoff to 20 s with two failed reopens of the current stream. */
+async function growBackoff(t: ReturnType<typeof setup>) {
+  const n = t.opened.length;
+  t.opened.at(-1)!.fail(new TypeError('fetch failed'));
+  await flush();
+  await t.tick(5_000);
+  t.opened.at(-1)!.fail(new TypeError('fetch failed'));
+  await flush();
+  await t.tick(10_000);
+  assert.equal(t.opened.length, n + 2);
+}
+
+/** Fails the current stream with a network error and asserts the reopen comes after exactly 5 s. */
+async function expectFiveSecondRetry(t: ReturnType<typeof setup>) {
+  const n = t.opened.length;
+  t.opened.at(-1)!.fail(new TypeError('fetch failed'));
+  await flush();
+  await t.tick(4_999);
+  assert.equal(t.opened.length, n, 'no reopen before 5 s');
+  await t.tick(1);
+  assert.equal(t.opened.length, n + 1, 'reopen after 5 s');
+}
+
+test('the backoff resets to 5 s after an ended chat', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  await growBackoff(t);
+  t.opened.at(-1)!.fail(new ChatEnded('liveChatEnded'));
+  await flush();
+  const n = t.opened.length;
+  await t.tick(60_000);
+  assert.equal(t.opened.length, n + 1);
+  await expectFiveSecondRetry(t);
+  t.chat.stop();
+});
+
+test('the backoff resets to 5 s when the Twitch session closes', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  await growBackoff(t);
+  t.ctl.live = false;
+  await t.tick(60_000);
+  assert.equal(t.status.youtube, 'idle');
+  t.ctl.live = true;
+  const n = t.opened.length;
+  await t.tick(60_000);
+  assert.equal(t.opened.length, n + 1);
+  await expectFiveSecondRetry(t);
+  t.chat.stop();
+});
+
+test('the backoff resets to 5 s on start()', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  await growBackoff(t);
+  t.chat.start();
+  await flush();
+  await expectFiveSecondRetry(t);
+  t.chat.stop();
 });

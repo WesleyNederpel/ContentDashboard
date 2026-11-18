@@ -32,8 +32,15 @@ function errName(e: unknown): string {
   return e instanceof Error ? e.name : 'Error';
 }
 
-function localDate(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+// YouTube API quota resets at midnight Pacific Time.
+const quotaDayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Los_Angeles',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+function quotaDay(d: Date): string {
+  return quotaDayFormat.format(d);
 }
 
 function liveChatIdOf(body: unknown): string | null {
@@ -63,7 +70,7 @@ export class YouTubeChat {
   #chatId: string | null = null;
   #pageToken: string | null = null;
   #backoffMs = INITIAL_BACKOFF_MS;
-  /** Local date on which the quota ran out; no calls until the date changes. */
+  /** Pacific date on which the quota ran out; no calls until that date changes. */
   #quotaDay: string | null = null;
   /** A permanent refusal: no calls until the app restarts (or the user logs in again). */
   #refused = false;
@@ -78,6 +85,7 @@ export class YouTubeChat {
   /** Starts the minute check, or checks right away when already running (e.g. after a login). */
   start(): void {
     this.#refused = false;
+    this.#backoffMs = INITIAL_BACKOFF_MS;
     if (!this.#running) {
       this.#running = true;
       this.#scheduleTick();
@@ -108,6 +116,15 @@ export class YouTubeChat {
     this.#abort = null;
   }
 
+  /** Closes any stream and forgets the chat, so the next tick starts with a fresh broadcast lookup. */
+  #forgetChat(): void {
+    this.#close();
+    this.#chatId = null;
+    this.#pageToken = null;
+    this.#backoffMs = INITIAL_BACKOFF_MS;
+    this.#d.status.youtube = 'idle';
+  }
+
   /** False (and the status set) when the auth state or a quota/permanent error forbids calls. */
   #mayCall(): boolean {
     const state = this.#d.auth.state;
@@ -117,7 +134,7 @@ export class YouTubeChat {
       return false;
     }
     if (this.#quotaDay !== null) {
-      if (this.#quotaDay === localDate(this.#now())) return false;
+      if (this.#quotaDay === quotaDay(this.#now())) return false;
       this.#quotaDay = null;
       this.#d.log.info('YouTube quota period ended; resuming');
     }
@@ -137,26 +154,21 @@ export class YouTubeChat {
   async #tick(): Promise<void> {
     if (!this.#running || !this.#mayCall()) return;
     if (!this.#live()) {
-      this.#close();
-      this.#chatId = null;
-      this.#pageToken = null;
-      this.#d.status.youtube = 'idle';
+      this.#forgetChat();
       return;
     }
     if (this.#abort || this.#retryTimer || this.#looking) return;
     this.#looking = true;
     try {
       const token = await this.#d.auth.accessToken();
-      const res = await this.#d.fetch(`${this.#d.apiUrl}/liveBroadcasts?part=snippet&mine=true&broadcastStatus=active`, {
+      const res = await this.#d.fetch(`${this.#d.apiUrl}/liveBroadcasts?part=snippet&broadcastStatus=active&broadcastType=all`, {
         headers: { authorization: `Bearer ${token}` },
       });
       await checkYtResponse(res);
       const chatId = liveChatIdOf(await res.json());
       if (!this.#running || !this.#live() || !this.#mayCall()) return;
       if (!chatId) {
-        this.#chatId = null;
-        this.#pageToken = null;
-        this.#d.status.youtube = 'idle';
+        this.#forgetChat();
         return;
       }
       if (chatId !== this.#chatId) {
@@ -178,15 +190,16 @@ export class YouTubeChat {
     try {
       const token = await this.#d.auth.accessToken();
       if (ac.signal.aborted) return;
+      // Opened without a page token, the first page is the chat's recent history: never replay it.
+      let skipFirst = this.#pageToken === null;
       const stream = this.#d.openStream({ liveChatId: chatId, pageToken: this.#pageToken, token, signal: ac.signal });
       for await (const page of stream) {
         if (ac.signal.aborted) return;
-        // Without a page token the first page is the chat's recent history: never replay it.
-        const history = this.#pageToken === null;
         if (page.nextPageToken) this.#pageToken = page.nextPageToken;
         this.#backoffMs = INITIAL_BACKOFF_MS;
         this.#d.status.youtube = 'connected';
-        if (!history) this.#deliver(page.items);
+        if (skipFirst) skipFirst = false;
+        else this.#deliver(page.items);
       }
       if (ac.signal.aborted) return;
       this.#abort = null;
@@ -211,9 +224,9 @@ export class YouTubeChat {
     const { log, status } = this.#d;
     if (e instanceof QuotaExceeded) {
       this.#close();
-      this.#quotaDay = localDate(this.#now());
+      this.#quotaDay = quotaDay(this.#now());
       status.youtube = 'error';
-      log.error('YouTube API quota exceeded; live chat paused until tomorrow');
+      log.error('YouTube API quota exceeded; live chat paused until midnight Pacific Time');
       return;
     }
     if (e instanceof PermanentYtError) {
@@ -225,10 +238,7 @@ export class YouTubeChat {
     }
     if (e instanceof ChatEnded) {
       // The broadcast is over: the next tick looks for a new one through liveBroadcasts.
-      this.#close();
-      this.#chatId = null;
-      this.#pageToken = null;
-      status.youtube = 'idle';
+      this.#forgetChat();
       log.info('YouTube live chat ended', { reason: e.reason });
       return;
     }
