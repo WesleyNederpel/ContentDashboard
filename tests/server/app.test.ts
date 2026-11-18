@@ -726,3 +726,68 @@ test('POST /api/preview with invalid settings is 400', async () => {
   assert.equal(res.status, 400);
   assert.ok(JSON.parse(res.body).errors.length > 0);
 });
+
+test('POST /api/test/play is 409 live while a real session is open, and sends nothing to the overlay', async () => {
+  const t = await setup();
+  const ov = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  const frames = collect(ov);
+  await new Promise((r) => ov.on('open', r));
+  ov.send(JSON.stringify({ type: 'hello', role: 'overlay' }));
+  await waitFor(() => t.status.overlayClients === 1);
+  t.store.openSession('manual', NOW);
+  const res = await send(t.port, 'POST', '/api/test/play');
+  assert.equal(res.status, 409);
+  assert.deepEqual(JSON.parse(res.body), {
+    ok: false,
+    reason: 'live',
+    message: 'Er loopt een stream. Testcredits zijn uitgeschakeld.',
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(frames, []);
+  ov.close();
+});
+
+test('POST /api/test/play: 403 without Origin, 405 for GET, noOverlay without overlays', async () => {
+  const t = await setup();
+  assert.equal((await send(t.port, 'POST', '/api/test/play', undefined, {}, null)).status, 403);
+  const g = await get(t.port, '/api/test/play');
+  assert.equal(g.status, 405);
+  assert.equal(g.headers.allow, 'POST');
+  const res = await send(t.port, 'POST', '/api/test/play');
+  assert.equal(res.status, 409);
+  const body = JSON.parse(res.body);
+  assert.equal(body.reason, 'noOverlay');
+  assert.equal(body.message, 'De overlay is niet verbonden. Staat de Browser Source Credits in OBS?');
+});
+
+test('an overlay socket that replies ok makes POST /api/test/play return ok', async () => {
+  const t = await setup();
+  const ov = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  await new Promise((r) => ov.on('open', r));
+  ov.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    if (m.type === 'play') ov.send(JSON.stringify({ type: 'playResult', id: m.id, ok: true }));
+  });
+  ov.send(JSON.stringify({ type: 'hello', role: 'overlay' }));
+  await waitFor(() => t.status.overlayClients === 1);
+  const res = await send(t.port, 'POST', '/api/test/play');
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  ov.close();
+});
+
+test('an overlay socket that answers notActive gives 409 with the Dutch message', async () => {
+  const t = await setup();
+  const ov = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  await new Promise((r) => ov.on('open', r));
+  ov.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    if (m.type === 'play') ov.send(JSON.stringify({ type: 'playResult', id: m.id, ok: false, reason: 'notActive' }));
+  });
+  ov.send(JSON.stringify({ type: 'hello', role: 'overlay' }));
+  await waitFor(() => t.status.overlayClients === 1);
+  const res = await send(t.port, 'POST', '/api/test/play');
+  assert.equal(res.status, 409);
+  assert.deepEqual(JSON.parse(res.body), { ok: false, reason: 'notActive', message: 'Zet eerst de scene Ending live in Program.' });
+  ov.close();
+});

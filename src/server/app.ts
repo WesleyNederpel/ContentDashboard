@@ -12,6 +12,7 @@ import type { SessionManager } from '../domain/sessions.ts';
 import { loadSettings, validateSettings, type CreditsSettings } from '../domain/settings.ts';
 import { createTestSession } from '../domain/testdata.ts';
 import { BodyError, readJson } from './body.ts';
+import { PlayCoordinator, type PlayFailure } from './play.ts';
 import type { Logger } from '../log.ts';
 import type { AppStatus } from '../status.ts';
 import { AuthError, type TwitchAuth } from '../twitch/auth.ts';
@@ -26,6 +27,8 @@ export interface AppDeps {
   chat: ChatHub;
   sessions: SessionManager;
   now?: () => Date;
+  /** How long "Speel af in OBS" waits for an overlay to answer (default 2000 ms). */
+  playTimeoutMs?: number;
   /** Called after a successful Twitch login (the app starts EventSub here). */
   onTwitchLogin?: () => void;
   youtubeAuth?: YouTubeAuth;
@@ -72,6 +75,15 @@ function sendStatus(res: ServerResponse, status: number, value: unknown, extra: 
   send(res, status, 'application/json; charset=utf-8', JSON.stringify(value), extra);
 }
 
+const PLAY_MESSAGES: Record<PlayFailure, string> = {
+  live: 'Er loopt een stream. Testcredits zijn uitgeschakeld.',
+  noOverlay: 'De overlay is niet verbonden. Staat de Browser Source Credits in OBS?',
+  notActive: 'Zet eerst de scene Ending live in Program.',
+  streaming:
+    'OBS is aan het streamen, of de OBS-status is niet leesbaar. Zet bij de Browser Source Credits "Page permissions" op minstens "Read access to OBS status information".',
+  timeout: 'De overlay reageerde niet.',
+};
+
 function page(title: string, message: string): string {
   return (
     '<!doctype html><html lang="nl"><head><meta charset="utf-8">' +
@@ -86,6 +98,7 @@ function page(title: string, message: string): string {
 export function createApp(deps: AppDeps): Server {
   const { store, auth, status, config, log } = deps;
   const now = deps.now ?? (() => new Date());
+  const play = new PlayCoordinator({ timeoutMs: deps.playTimeoutMs ?? 2000 });
   const webRoot = resolve(config.webRoot);
   const allowedOrigins = new Set([`http://127.0.0.1:${config.port}`, `http://localhost:${config.port}`]);
   const allowedHosts = new Set(['127.0.0.1', 'localhost']);
@@ -192,6 +205,19 @@ export function createApp(deps: AppDeps): Server {
         await readJson(req);
         sendStatus(res, 201, { sessionId: createTestSession(store, now()) });
       }
+      return true;
+    }
+    if (path === '/api/test/play') {
+      if (method !== 'POST') {
+        notAllowed(res, 'POST');
+        return true;
+      }
+      // no body is read: the request carries nothing
+      const result: { ok: true } | { ok: false; reason: PlayFailure } = store.getOpenSession()
+        ? { ok: false, reason: 'live' }
+        : await play.play();
+      if (result.ok) sendStatus(res, 200, { ok: true });
+      else sendStatus(res, 409, { ok: false, reason: result.reason, message: PLAY_MESSAGES[result.reason] });
       return true;
     }
     if (path === '/api/preview') {
@@ -437,7 +463,18 @@ export function createApp(deps: AppDeps): Server {
         // a failing socket must not affect the others
       }
     };
+    const link = {
+      send: (data: string): void => {
+        if (ws.readyState !== ws.OPEN) return;
+        try {
+          ws.send(data);
+        } catch {
+          // a failing socket must not affect the others
+        }
+      },
+    };
     const cleanup = (): void => {
+      if (role === 'overlay') play.remove(link);
       unsubscribe?.();
       unsubscribe = null;
       if (role === 'overlay') status.overlayClients = Math.max(0, status.overlayClients - 1);
@@ -445,14 +482,19 @@ export function createApp(deps: AppDeps): Server {
       role = null;
     };
     ws.on('message', (data) => {
-      if (role !== null) return;
+      if (role === 'chat') return;
       try {
         const msg: unknown = JSON.parse(String(data));
+        if (role === 'overlay') {
+          play.reply(link, msg);
+          return;
+        }
         if (typeof msg !== 'object' || msg === null || (msg as { type?: unknown }).type !== 'hello') return;
         const wanted = (msg as { role?: unknown }).role;
         if (wanted === 'overlay') {
           role = 'overlay';
           status.overlayClients += 1;
+          play.add(link);
         } else if (wanted === 'chat') {
           role = 'chat';
           status.chatClients += 1;
