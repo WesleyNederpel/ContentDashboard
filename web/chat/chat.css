@@ -12,7 +12,6 @@ body {
 }
 
 body {
-  background: rgba(0, 0, 0, var(--bg));
   color: #fff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: var(--size);
@@ -20,7 +19,10 @@ body {
   text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.5);
 }
 
+/* The bg param colours #chat, not body: OBS Browser Sources inject a default
+   custom CSS (`body { background-color: rgba(0, 0, 0, 0) }`) that overrides body. */
 #chat {
+  background: rgba(0, 0, 0, var(--bg));
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
