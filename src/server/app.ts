@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { ChatHub } from '../chat/hub.ts';
+import type { ChatFrame } from '../chat/types.ts';
 import type { Config } from '../config.ts';
 import type { Store } from '../db/store.ts';
 import { buildCredits, selectSnapshotSession } from '../domain/snapshot.ts';
@@ -16,6 +18,7 @@ export interface AppDeps {
   status: AppStatus;
   config: Config;
   log: Logger;
+  chat: ChatHub;
   now?: () => Date;
   /** Called after a successful Twitch login (the app starts EventSub here). */
   onTwitchLogin?: () => void;
@@ -127,7 +130,12 @@ export function createApp(deps: AppDeps): Server {
     } catch {
       return send(res, 404, 'text/plain; charset=utf-8', 'Niet gevonden');
     }
-    const relative = rawPath === '/overlay' || rawPath === '/overlay/' ? 'overlay/index.html' : decoded;
+    const relative =
+      rawPath === '/overlay' || rawPath === '/overlay/'
+        ? 'overlay/index.html'
+        : rawPath === '/chat' || rawPath === '/chat/'
+          ? 'chat/index.html'
+          : decoded;
     const file = resolve(webRoot, '.' + (relative.startsWith('/') ? relative : '/' + relative));
     if (decoded.includes('\0') || !file.startsWith(webRoot + sep)) {
       return send(res, 404, 'text/plain; charset=utf-8', 'Niet gevonden');
@@ -160,6 +168,7 @@ export function createApp(deps: AppDeps): Server {
           twitch: auth.starting || auth.state === 'ok' ? status.twitch : auth.state,
           twitchLogin: status.twitchLogin,
           overlayClients: status.overlayClients,
+          chatClients: status.chatClients,
           session: sessionSummary(),
         });
       case '/auth/twitch': {
@@ -240,23 +249,47 @@ export function createApp(deps: AppDeps): Server {
   });
 
   function onLiveClient(ws: WebSocket): void {
-    let counted = false;
+    let role: 'overlay' | 'chat' | null = null;
+    let unsubscribe: (() => void) | null = null;
+    const sendFrame = (f: ChatFrame): void => {
+      if (ws.readyState !== ws.OPEN) return;
+      try {
+        ws.send(JSON.stringify(f));
+      } catch {
+        // a failing socket must not affect the others
+      }
+    };
+    const cleanup = (): void => {
+      unsubscribe?.();
+      unsubscribe = null;
+      if (role === 'overlay') status.overlayClients = Math.max(0, status.overlayClients - 1);
+      else if (role === 'chat') status.chatClients = Math.max(0, status.chatClients - 1);
+      role = null;
+    };
     ws.on('message', (data) => {
-      if (counted) return;
+      if (role !== null) return;
       try {
         const msg: unknown = JSON.parse(String(data));
-        if (typeof msg === 'object' && msg !== null && (msg as { type?: unknown }).type === 'hello' && (msg as { role?: unknown }).role === 'overlay') {
-          counted = true;
+        if (typeof msg !== 'object' || msg === null || (msg as { type?: unknown }).type !== 'hello') return;
+        const wanted = (msg as { role?: unknown }).role;
+        if (wanted === 'overlay') {
+          role = 'overlay';
           status.overlayClients += 1;
+        } else if (wanted === 'chat') {
+          role = 'chat';
+          status.chatClients += 1;
+          sendFrame({ type: 'chatHistory', messages: deps.chat.history() });
+          unsubscribe = deps.chat.subscribe(sendFrame);
         }
       } catch {
         // ignore anything that is not a hello
       }
     });
-    ws.on('error', () => ws.terminate());
-    ws.on('close', () => {
-      if (counted) status.overlayClients = Math.max(0, status.overlayClients - 1);
+    ws.on('error', () => {
+      cleanup();
+      ws.terminate();
     });
+    ws.on('close', cleanup);
   }
 
   server.on('close', () => {

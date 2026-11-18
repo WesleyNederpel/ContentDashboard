@@ -10,6 +10,8 @@ import { WebSocket } from 'ws';
 import { loadConfig } from '../../src/config.ts';
 import { Store } from '../../src/db/store.ts';
 import type { Logger } from '../../src/log.ts';
+import { ChatHub } from '../../src/chat/hub.ts';
+import type { ChatMessage } from '../../src/chat/types.ts';
 import { createApp } from '../../src/server/app.ts';
 import type { AppStatus } from '../../src/status.ts';
 import { AuthError, type TwitchAuth } from '../../src/twitch/auth.ts';
@@ -29,13 +31,16 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
   mkdirSync(webRoot);
   mkdirSync(join(webRoot, 'overlay'));
   writeFileSync(join(webRoot, 'overlay', 'index.html'), '<!doctype html><title>Overlay</title>');
+  mkdirSync(join(webRoot, 'chat'));
+  writeFileSync(join(webRoot, 'chat', 'index.html'), '<!doctype html><title>Chat</title>');
   writeFileSync(join(dir, 'secret.txt'), 'buiten webRoot');
   const dbPath = join(dir, 'credits.db');
   const store = Store.open(dbPath);
   const lines: string[] = [];
   const push = (m: string, meta?: Record<string, unknown>) => lines.push(`${m} ${JSON.stringify(meta ?? {})}`);
   const log: Logger = { info: push, warn: push, error: push };
-  const status: AppStatus = { twitch: 'connected', twitchLogin: 'wesleynederpel', overlayClients: 0 };
+  const status: AppStatus = { twitch: 'connected', twitchLogin: 'wesleynederpel', overlayClients: 0, chatClients: 0 };
+  const chat = new ChatHub();
   let logins = 0;
   const auth = {
     state: 'ok',
@@ -55,6 +60,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
     status,
     config,
     log,
+    chat,
     now: () => NOW,
     onTwitchLogin: () => void logins++,
   });
@@ -66,7 +72,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { auth, store, status, port, dbPath, lines, logins: () => logins };
+  return { auth, store, status, chat, port, dbPath, lines, logins: () => logins };
 }
 
 interface Res {
@@ -137,6 +143,7 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
     twitch: 'connected',
     twitchLogin: 'wesleynederpel',
     overlayClients: 0,
+    chatClients: 0,
     session: null,
   });
 
@@ -314,4 +321,81 @@ test('GET /api/status reflects auth state changes after startup', async () => {
   assert.equal(await twitch(), 'not_configured');
   t.auth.state = 'ok';
   assert.equal(await twitch(), 'connected');
+});
+
+function msg(id: string, text = 'hoi'): ChatMessage {
+  return {
+    id, platform: 'twitch', userId: 'u1', name: 'Kijker', color: '#ffffff', badges: [], mod: false,
+    action: false, reply: null, parts: [{ kind: 'text', text }], streak: null,
+  };
+}
+
+function collect(ws: WebSocket): unknown[] {
+  const frames: unknown[] = [];
+  ws.on('message', (d) => frames.push(JSON.parse(String(d))));
+  return frames;
+}
+
+test('WebSocket /live streams chat history, live frames and removals to chat clients', async () => {
+  const t = await setup();
+  t.chat.add(msg('tw:1'));
+  const ws = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  const frames = collect(ws);
+  await new Promise((r) => ws.once('open', r));
+  ws.send(JSON.stringify({ type: 'hello', role: 'chat' }));
+  await waitFor(() => t.status.chatClients === 1);
+  await waitFor(() => frames.length === 1);
+  assert.deepEqual(frames[0], { type: 'chatHistory', messages: [msg('tw:1')] });
+  ws.send(JSON.stringify({ type: 'hello', role: 'chat' })); // counts once
+  t.chat.add(msg('tw:2'));
+  await waitFor(() => frames.length === 2);
+  assert.deepEqual(frames[1], { type: 'chat', message: msg('tw:2') });
+  t.chat.remove({ by: 'id', id: 'tw:1' });
+  await waitFor(() => frames.length === 3);
+  assert.deepEqual(frames[2], { type: 'chatRemove', removal: { by: 'id', id: 'tw:1' } });
+  assert.equal(t.status.chatClients, 1);
+  ws.close();
+  await waitFor(() => t.status.chatClients === 0);
+  assert.equal(t.status.overlayClients, 0);
+});
+
+test('overlay sockets receive no chat frames and a closed chat socket is unsubscribed', async () => {
+  const t = await setup();
+  const ov = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  const ovFrames = collect(ov);
+  await new Promise((r) => ov.once('open', r));
+  ov.send(JSON.stringify({ type: 'hello', role: 'overlay' }));
+  await waitFor(() => t.status.overlayClients === 1);
+  const ch = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  const chFrames = collect(ch);
+  await new Promise((r) => ch.once('open', r));
+  ch.send(JSON.stringify({ type: 'hello', role: 'chat' }));
+  await waitFor(() => chFrames.length === 1);
+  t.chat.add(msg('tw:3'));
+  await waitFor(() => chFrames.length === 2);
+  assert.deepEqual(ovFrames, []);
+  ch.close();
+  await waitFor(() => t.status.chatClients === 0);
+  // after close the hub has no subscriber left for that socket: adding must not throw or count
+  t.chat.add(msg('tw:4'));
+  assert.equal(chFrames.length, 2);
+  ov.close();
+  await waitFor(() => t.status.overlayClients === 0);
+});
+
+test('GET /chat and /chat/ serve chat/index.html', async () => {
+  const t = await setup();
+  for (const p of ['/chat', '/chat/', '/chat?size=40']) {
+    const res = await get(t.port, p);
+    assert.equal(res.status, 200, p);
+    assert.match(res.body, /<title>Chat<\/title>/);
+  }
+});
+
+test('WebSocket /live with a foreign Origin is still 403 for chat clients', async () => {
+  const t = await setup();
+  const evil = new WebSocket(`ws://127.0.0.1:${t.port}/live`, { origin: 'https://evil.example' });
+  const err = await new Promise<Error>((r) => evil.once('error', r));
+  assert.match(err.message, /403/);
+  assert.equal(t.status.chatClients, 0);
 });

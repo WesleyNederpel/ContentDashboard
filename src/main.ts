@@ -3,6 +3,7 @@ import { Store } from './db/store.ts';
 import { Ingest } from './domain/ingest.ts';
 import { SessionManager } from './domain/sessions.ts';
 import { createLogger } from './log.ts';
+import { ChatHub } from './chat/hub.ts';
 import { createApp } from './server/app.ts';
 import type { AppStatus } from './status.ts';
 import { TwitchAuth } from './twitch/auth.ts';
@@ -25,6 +26,7 @@ process.on('unhandledRejection', (e) => crash('Unhandled promise rejection', e))
 const store = Store.open(config.dbPath);
 const sessions = new SessionManager(store);
 const ingest = new Ingest(store, sessions);
+const chatHub = new ChatHub();
 
 // Constructing auth reads nothing yet; secrets.bin is only touched by auth.init() after listen.
 const auth = new TwitchAuth({
@@ -35,12 +37,12 @@ const auth = new TwitchAuth({
 });
 
 // 'connecting' while auth.init runs; /api/status also checks auth.starting.
-const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0 };
+const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0, chatClients: 0 };
 const eventsub = new EventSubClient({ auth, ingest, status, log, config });
 // An unreadable secrets.bin is retried by auth; once it loads, EventSub starts like after a login.
 auth.onRecovered = () => eventsub.start();
 
-const server = createApp({ store, auth, status, config, log, onTwitchLogin: () => eventsub.start() });
+const server = createApp({ store, auth, status, config, log, chat: chatHub, onTwitchLogin: () => eventsub.start() });
 
 let stopValidation: () => void = () => {};
 
