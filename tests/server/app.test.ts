@@ -27,7 +27,8 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'app-test-'));
   const webRoot = join(dir, 'web');
   mkdirSync(webRoot);
-  writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Overlay</title>');
+  mkdirSync(join(webRoot, 'overlay'));
+  writeFileSync(join(webRoot, 'overlay', 'index.html'), '<!doctype html><title>Overlay</title>');
   writeFileSync(join(dir, 'secret.txt'), 'buiten webRoot');
   const dbPath = join(dir, 'credits.db');
   const store = Store.open(dbPath);
@@ -249,7 +250,7 @@ test('WebSocket /live rejects a foreign Origin and ignores garbage', async () =>
   await waitFor(() => t.status.overlayClients === 0);
 });
 
-test('GET /overlay serves index.html from webRoot; paths outside webRoot are 404', async () => {
+test('GET /overlay serves overlay/index.html from webRoot; paths outside webRoot are 404', async () => {
   const t = await setup();
   const res = await get(t.port, '/overlay');
   assert.equal(res.status, 200);
@@ -260,7 +261,7 @@ test('GET /overlay serves index.html from webRoot; paths outside webRoot are 404
   assert.equal((await get(t.port, '/%2e%2e/secret.txt')).status, 404);
   assert.equal((await get(t.port, '/..%5Csecret.txt')).status, 404);
   assert.equal((await get(t.port, '/nope.js')).status, 404);
-  assert.equal((await get(t.port, '/index.html')).status, 200);
+  assert.equal((await get(t.port, '/overlay/index.html')).status, 200);
 });
 
 test('non-GET methods are rejected', async () => {

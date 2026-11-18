@@ -127,7 +127,7 @@ export function createApp(deps: AppDeps): Server {
     } catch {
       return send(res, 404, 'text/plain; charset=utf-8', 'Niet gevonden');
     }
-    const relative = rawPath === '/overlay' || rawPath === '/overlay/' ? 'index.html' : decoded;
+    const relative = rawPath === '/overlay' || rawPath === '/overlay/' ? 'overlay/index.html' : decoded;
     const file = resolve(webRoot, '.' + (relative.startsWith('/') ? relative : '/' + relative));
     if (decoded.includes('\0') || !file.startsWith(webRoot + sep)) {
       return send(res, 404, 'text/plain; charset=utf-8', 'Niet gevonden');
