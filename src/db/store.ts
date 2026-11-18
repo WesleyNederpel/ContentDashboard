@@ -153,6 +153,18 @@ export class Store {
     return r ? toSession(r) : null;
   }
 
+  listSessions(limit: number): SessionRow[] {
+    return this.#db
+      .prepare('SELECT * FROM sessions WHERE is_test = 0 ORDER BY started_at DESC, id DESC LIMIT ?')
+      .all(limit)
+      .map(toSession);
+  }
+
+  getLatestTestSession(): SessionRow | null {
+    const r = this.#db.prepare('SELECT * FROM sessions WHERE is_test = 1 ORDER BY id DESC LIMIT 1').get();
+    return r ? toSession(r) : null;
+  }
+
   lastActivityAt(sessionId: number): Date | null {
     const r = this.#db
       .prepare(
@@ -259,6 +271,25 @@ export class Store {
       .prepare('INSERT INTO snapshots (session_id, created_at, json) VALUES (?, ?, ?)')
       .run(sessionId, at.toISOString(), json);
     return Number(r.lastInsertRowid);
+  }
+
+  snapshots(sessionId: number): Array<{ id: number; createdAt: Date }> {
+    return this.#db
+      .prepare('SELECT id, created_at FROM snapshots WHERE session_id = ? ORDER BY created_at DESC, id DESC')
+      .all(sessionId)
+      .map((r) => ({ id: r.id as number, createdAt: new Date(r.created_at as string) }));
+  }
+
+  getSnapshot(id: number): { id: number; sessionId: number; createdAt: Date; json: string } | null {
+    const r = this.#db.prepare('SELECT * FROM snapshots WHERE id = ?').get(id);
+    return r
+      ? {
+          id: r.id as number,
+          sessionId: r.session_id as number,
+          createdAt: new Date(r.created_at as string),
+          json: r.json as string,
+        }
+      : null;
   }
 
   getSetting<T>(key: string): T | undefined {

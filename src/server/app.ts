@@ -7,6 +7,7 @@ import type { ChatFrame } from '../chat/types.ts';
 import type { Config } from '../config.ts';
 import type { Store } from '../db/store.ts';
 import { buildCredits, selectSnapshotSession } from '../domain/snapshot.ts';
+import { summarize } from '../domain/summary.ts';
 import { loadSettings } from '../domain/settings.ts';
 import type { Logger } from '../log.ts';
 import type { AppStatus } from '../status.ts';
@@ -97,29 +98,6 @@ export function createApp(deps: AppDeps): Server {
     return state === 'needs_login' || state === 'not_configured' ? state : status.youtube;
   }
 
-  function sessionSummary() {
-    const s = store.getOpenSession();
-    if (!s) return null;
-    let subs = 0;
-    let giftsubs = 0;
-    let bits = 0;
-    for (const e of store.events(s.id)) {
-      if (e.type === 'sub' || e.type === 'resub') {
-        if (!e.gifted) subs += 1;
-      }
-      else if (e.type === 'giftsub') giftsubs += e.amount;
-      else if (e.type === 'cheer') bits += e.amount;
-    }
-    return {
-      id: s.id,
-      startedAt: s.startedAt.toISOString(),
-      chatters: store.chatCounts(s.id).length,
-      subs,
-      giftsubs,
-      bits,
-    };
-  }
-
   function credits() {
     const at = now();
     const session = selectSnapshotSession(store, at);
@@ -182,7 +160,7 @@ export function createApp(deps: AppDeps): Server {
           overlayClients: status.overlayClients,
           chatClients: status.chatClients,
           youtube: youtubeStatus(),
-          session: sessionSummary(),
+          session: ((open) => (open ? summarize(store, open) : null))(store.getOpenSession()),
         });
       case '/auth/twitch': {
         if (auth.starting) {

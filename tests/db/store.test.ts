@@ -212,3 +212,41 @@ test('migration v2 adds events.gifted (default 0) to an existing v1 database', (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('listSessions returns real sessions newest first and skips test sessions', () => {
+  const store = Store.open(':memory:');
+  const a = store.openSession('stream_online', T0);
+  const b = store.openSession('manual', T1);
+  store.openSession('test', T2, true);
+  const c = store.openSession('implicit', T2);
+  assert.deepEqual(store.listSessions(10).map((s) => s.id), [c, b, a]);
+  assert.deepEqual(store.listSessions(2).map((s) => s.id), [c, b]);
+  store.close();
+});
+
+test('getLatestTestSession returns the newest is_test session', () => {
+  const store = Store.open(':memory:');
+  assert.equal(store.getLatestTestSession(), null);
+  store.openSession('stream_online', T0);
+  store.openSession('test', T0, true);
+  const t2 = store.openSession('test', T1, true);
+  assert.equal(store.getLatestTestSession()?.id, t2);
+  assert.equal(store.getLatestTestSession()?.isTest, true);
+  store.close();
+});
+
+test('snapshots lists a session\'s snapshots newest first and getSnapshot returns the json', () => {
+  const store = Store.open(':memory:');
+  const s = store.openSession('stream_online', T0);
+  const other = store.openSession('manual', T0);
+  const first = store.saveSnapshot(s, '{"n":1}', T1);
+  const second = store.saveSnapshot(s, '{"n":2}', T2);
+  store.saveSnapshot(other, '{"n":3}', T2);
+  const list = store.snapshots(s);
+  assert.deepEqual(list.map((x) => x.id), [second, first]);
+  assert.deepEqual(list[0]!.createdAt, T2);
+  const snap = store.getSnapshot(first);
+  assert.deepEqual(snap, { id: first, sessionId: s, createdAt: T1, json: '{"n":1}' });
+  assert.equal(store.getSnapshot(9999), null);
+  store.close();
+});

@@ -197,7 +197,10 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
   assert.deepEqual(body.session, {
     id: sid,
     startedAt: '2026-11-18T20:00:00.000Z',
+    endedAt: null,
+    origin: 'stream_online',
     chatters: 2,
+    messages: 3,
     subs: 2,
     giftsubs: 7,
     bits: 150,
