@@ -128,3 +128,26 @@ test('missing ids or a throwing accessToken log one warn and keep existing data'
   assert.equal(b.warns.length, 1);
   assert.equal(b.calls.length, 0);
 });
+
+test('failures (500, throwing fetch, malformed 200) keep previously loaded badges', async () => {
+  const mode = { v: 'ok' as 'ok' | '500' | 'throw' | 'empty' | 'null' | 'string' };
+  const ok = { data: [set('vip', [{ id: '1', url: `${CDN}/v`, title: 'Vip' }])] };
+  const route = () => {
+    if (mode.v === 'throw') throw new Error('boom');
+    if (mode.v === '500') return { status: 500 };
+    if (mode.v === 'empty') return { status: 200, body: {} };
+    if (mode.v === 'null') return { status: 200, body: { data: null } };
+    if (mode.v === 'string') return { status: 200, body: { data: 'x' } };
+    return { status: 200, body: ok };
+  };
+  const { cache, warns } = setup({ [GLOBAL]: route, [CHANNEL]: () => ({ status: 200, body: { data: [] } }) });
+  await cache.load();
+  assert.equal(cache.resolve('vip', '1')?.title, 'Vip');
+  for (const m of ['500', 'throw', 'empty', 'null', 'string'] as const) {
+    mode.v = m;
+    const before = warns.length;
+    await cache.load();
+    assert.equal(warns.length, before + 1, m);
+    assert.equal(cache.resolve('vip', '1')?.title, 'Vip', m);
+  }
+});

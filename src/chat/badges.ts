@@ -16,10 +16,10 @@ export interface BadgeCacheDeps {
 
 const key = (setId: string, id: string) => `${setId}/${id}`;
 
-function parse(body: unknown): BadgeMap {
-  const out: BadgeMap = new Map();
+function parse(body: unknown): BadgeMap | null {
   const data = (body as { data?: unknown } | null)?.data;
-  if (!Array.isArray(data)) return out;
+  if (!Array.isArray(data)) return null;
+  const out: BadgeMap = new Map();
   for (const set of data) {
     const setId = set?.set_id;
     if (typeof setId !== 'string' || !Array.isArray(set.versions)) continue;
@@ -72,7 +72,9 @@ export class BadgeCache {
         this.deps.log.warn('badges: fetch failed', { set: which, status: res.status });
         return null;
       }
-      return parse(await res.json());
+      const parsed = parse(await res.json());
+      if (!parsed) this.deps.log.warn('badges: malformed response', { set: which });
+      return parsed;
     } catch (e) {
       this.deps.log.warn('badges: fetch failed', { set: which, error: e instanceof Error ? e.name : 'unknown' });
       return null;
