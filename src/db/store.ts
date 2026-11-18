@@ -135,12 +135,13 @@ export class Store {
     return r ? toSession(r) : null;
   }
 
-  getLastClosedSession(): SessionRow | null {
+  getLastClosedSession(excludeOrigin?: SessionOrigin): SessionRow | null {
     const r = this.#db
       .prepare(
-        'SELECT * FROM sessions WHERE ended_at IS NOT NULL AND is_test = 0 ORDER BY ended_at DESC, id DESC LIMIT 1',
+        `SELECT * FROM sessions WHERE ended_at IS NOT NULL AND is_test = 0 AND (? IS NULL OR origin != ?)
+         ORDER BY ended_at DESC, id DESC LIMIT 1`,
       )
-      .get();
+      .get(excludeOrigin ?? null, excludeOrigin ?? null);
     return r ? toSession(r) : null;
   }
 

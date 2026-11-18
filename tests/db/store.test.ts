@@ -169,3 +169,14 @@ test('survives reopening the same file', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('getLastClosedSession can skip sessions of one origin', () => {
+  const store = Store.open(':memory:');
+  const a = store.openSession('stream_online', T0);
+  store.closeSession(a, T1);
+  const b = store.openSession('implicit', T1);
+  store.closeSession(b, T2);
+  assert.equal(store.getLastClosedSession()?.id, b);
+  assert.equal(store.getLastClosedSession('implicit')?.id, a);
+  store.close();
+});
