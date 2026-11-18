@@ -27,7 +27,8 @@ interface Call {
   auth: string | null;
   type: string | null;
 }
-type Handler = (c: Call) => { status: number; json?: unknown } | Error;
+type Reply = { status: number; json?: unknown } | Error;
+type Handler = (c: Call) => Reply | Promise<Reply>;
 
 function harness(handlers: Handler[], initial: YouTubeSecrets | null, startMs = Date.parse('2026-03-01T12:00:00Z')) {
   const dir = mkdtempSync(join(tmpdir(), 'yt-auth-'));
@@ -50,7 +51,7 @@ function harness(handlers: Handler[], initial: YouTubeSecrets | null, startMs = 
     calls.push(call);
     const h = queue.shift();
     if (!h) throw new Error('unexpected fetch ' + call.url);
-    const r = h(call);
+    const r = await h(call);
     if (r instanceof Error) throw r;
     return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status: r.status });
   }) as typeof fetch;
@@ -311,4 +312,45 @@ test('reload of an unchanged file keeps the current access token (no extra refre
   assert.equal(await h.auth.reload(), 'ok');
   assert.equal(await h.auth.accessToken(), 'at-a');
   assert.equal(h.calls.length, 1);
+});
+
+test("reload waits for a running refresh, so the old client's token does not survive a client change", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const h = harness(
+    [
+      async () => {
+        await held;
+        return { status: 200, json: { access_token: 'at-old', expires_in: 3600 } };
+      },
+    ],
+    { clientId: 'old-cid', clientSecret: 'old-secret', refreshToken: 'rt-old', channelTitle: 'Oud' },
+  );
+  await h.ready();
+  const first = h.auth.accessToken(); // refresh with the old client is now in flight
+  await new Promise((r) => setImmediate(r));
+  await h.store.save({ clientId: 'new-cid', clientSecret: 'new-secret' });
+  const reloaded = h.auth.reload();
+  // Long enough for reload to read youtube.bin, unless it waits for the refresh first.
+  await new Promise((r) => setTimeout(r, 50));
+  release();
+  assert.equal(await first, 'at-old');
+  assert.equal(await reloaded, 'needs_login');
+  assert.equal(h.auth.state, 'needs_login');
+  await assert.rejects(h.auth.accessToken(), AuthError);
+});
+
+test('invalidate drops the access token, so the next call refreshes', async () => {
+  const h = harness(
+    [
+      () => ({ status: 200, json: { access_token: 'at-a', expires_in: 3600 } }),
+      () => ({ status: 200, json: { access_token: 'at-b', expires_in: 3600 } }),
+    ],
+    { ...CREDS, refreshToken: 'rt' },
+  );
+  await h.ready();
+  assert.equal(await h.auth.accessToken(), 'at-a');
+  h.auth.invalidate();
+  assert.equal(await h.auth.accessToken(), 'at-b');
+  assert.equal(h.calls.length, 2);
 });

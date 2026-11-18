@@ -7,7 +7,7 @@ import type { AppStatus } from '../../src/status.ts';
 import { AuthError } from '../../src/twitch/auth.ts';
 import type { YouTubeAuth, YouTubeAuthState } from '../../src/youtube/auth.ts';
 import { YouTubeChat } from '../../src/youtube/chat.ts';
-import { ChatEnded, PermanentYtError, QuotaExceeded, RateLimited, type OpenStream, type YtPage } from '../../src/youtube/stream.ts';
+import { ChatEnded, PermanentYtError, QuotaExceeded, RateLimited, Unauthorized, type OpenStream, type YtPage } from '../../src/youtube/stream.ts';
 
 const API = 'https://yt.test/youtube/v3';
 const TOKEN = 'yt-access-token';
@@ -81,6 +81,10 @@ function setup(opts: { authState?: YouTubeAuthState; live?: boolean; broadcasts?
   const log: Logger = { info: push, warn: push, error: push };
   const auth = {
     state: opts.authState ?? ('ok' as YouTubeAuthState),
+    invalidated: 0,
+    invalidate() {
+      auth.invalidated++;
+    },
     async accessToken() {
       if (auth.state !== 'ok') throw new AuthError(`No valid YouTube token (state: ${auth.state})`);
       return TOKEN;
@@ -575,5 +579,77 @@ test('the backoff resets to 5 s on start()', async () => {
   t.chat.start();
   await flush();
   await expectFiveSecondRetry(t);
+  t.chat.stop();
+});
+
+test('a 401 on the open chat drops the token and reopens at once, without a log line or error status', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  const s = t.opened[0]!;
+  s.push(page([], 'tok-1'));
+  await flush();
+  const logged = t.lines.length;
+  s.fail(new Unauthorized());
+  await flush();
+  await t.tick(0);
+  assert.equal(t.auth.invalidated, 1);
+  assert.equal(t.opened.length, 2);
+  assert.equal(t.opened[1]!.args.pageToken, 'tok-1');
+  assert.equal(t.status.youtube, 'connected');
+  assert.equal(t.lines.length, logged);
+  t.chat.stop();
+});
+
+test('a second 401 in a row is a normal failure: one warn, status error, backoff', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  t.opened[0]!.fail(new Unauthorized());
+  await flush();
+  await t.tick(0);
+  assert.equal(t.opened.length, 2);
+  const logged = t.lines.length;
+  t.opened[1]!.fail(new Unauthorized());
+  await flush();
+  assert.equal(t.lines.length, logged + 1);
+  assert.equal(t.status.youtube, 'error');
+  await t.tick(4_999);
+  assert.equal(t.opened.length, 2);
+  await t.tick(1);
+  assert.equal(t.opened.length, 3);
+  t.chat.stop();
+});
+
+test('a page after a quiet 401 makes the next 401 quiet again', async () => {
+  const t = setup();
+  t.chat.start();
+  await flush();
+  t.opened[0]!.fail(new Unauthorized());
+  await flush();
+  await t.tick(0);
+  t.opened[1]!.push(page([], 'tok-1'));
+  await flush();
+  const logged = t.lines.length;
+  t.opened[1]!.fail(new Unauthorized());
+  await flush();
+  await t.tick(0);
+  assert.equal(t.opened.length, 3);
+  assert.equal(t.auth.invalidated, 2);
+  assert.equal(t.lines.length, logged);
+  t.chat.stop();
+});
+
+test('a 401 on the broadcast lookup drops the token quietly; the next tick looks again', async () => {
+  const t = setup({ broadcasts: { status: 401 } });
+  t.chat.start();
+  await flush();
+  assert.equal(t.auth.invalidated, 1);
+  assert.equal(t.lines.length, 0);
+  assert.notEqual(t.status.youtube, 'error');
+  t.ctl.broadcasts = { status: 200, body: { items: [{ snippet: { liveChatId: 'chat-1' } }] } };
+  await t.tick(60_000);
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.opened.length, 1);
   t.chat.stop();
 });

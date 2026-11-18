@@ -4,7 +4,15 @@ import type { AppStatus } from '../status.ts';
 import { AuthError } from '../twitch/auth.ts';
 import type { YouTubeAuth } from './auth.ts';
 import { normalizeYouTubeItem } from './normalize.ts';
-import { ChatEnded, checkYtResponse, PermanentYtError, QuotaExceeded, RateLimited, type OpenStream } from './stream.ts';
+import {
+  ChatEnded,
+  checkYtResponse,
+  PermanentYtError,
+  QuotaExceeded,
+  RateLimited,
+  Unauthorized,
+  type OpenStream,
+} from './stream.ts';
 
 export interface YouTubeChatDeps {
   auth: YouTubeAuth;
@@ -74,6 +82,8 @@ export class YouTubeChat {
   #quotaDay: string | null = null;
   /** A permanent refusal: no calls until the app restarts (or the user logs in again). */
   #refused = false;
+  /** One quiet retry with a fresh token per 401; a second 401 in a row is a normal, logged failure. */
+  #tokenRetried = false;
 
   constructor(deps: YouTubeChatDeps) {
     this.#d = deps;
@@ -165,6 +175,7 @@ export class YouTubeChat {
         headers: { authorization: `Bearer ${token}` },
       });
       await checkYtResponse(res);
+      this.#tokenRetried = false;
       const chatId = liveChatIdOf(await res.json());
       if (!this.#running || !this.#live() || !this.#mayCall()) return;
       if (!chatId) {
@@ -197,6 +208,7 @@ export class YouTubeChat {
         if (ac.signal.aborted) return;
         if (page.nextPageToken) this.#pageToken = page.nextPageToken;
         this.#backoffMs = INITIAL_BACKOFF_MS;
+        this.#tokenRetried = false;
         this.#d.status.youtube = 'connected';
         if (skipFirst) skipFirst = false;
         else this.#deliver(page.items);
@@ -240,6 +252,13 @@ export class YouTubeChat {
       // The broadcast is over: the next tick looks for a new one through liveBroadcasts.
       this.#forgetChat();
       log.info('YouTube live chat ended', { reason: e.reason });
+      return;
+    }
+    if (e instanceof Unauthorized && !this.#tokenRetried) {
+      // Usually the token expired during a long read: get a fresh one and carry on without noise.
+      this.#tokenRetried = true;
+      this.#d.auth.invalidate();
+      if (retry) this.#scheduleReopen(0);
       return;
     }
     if (e instanceof AuthError) {

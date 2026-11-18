@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatEnded, httpOpenStream, PermanentYtError, QuotaExceeded, RateLimited, type YtPage } from '../../src/youtube/stream.ts';
+import { ChatEnded, httpOpenStream, PermanentYtError, QuotaExceeded, RateLimited, Unauthorized, type YtPage } from '../../src/youtube/stream.ts';
 
 const API = 'https://yt.test/youtube/v3';
 
@@ -122,12 +122,21 @@ test('other 400/403 responses throw PermanentYtError', async () => {
   }
 });
 
-test('401, 5xx and network failures are transient (plain errors)', async () => {
-  for (const r of [{ status: 401 }, { status: 503 }, 'network'] as Reply[]) {
+test('401 throws Unauthorized: the access token is no longer accepted', async () => {
+  const t = setup([{ status: 401 }]);
+  await assert.rejects(
+    take(t.open({ liveChatId: 'c', pageToken: null, token: 'tk', signal: new AbortController().signal }), 1),
+    Unauthorized,
+  );
+});
+
+test('5xx and network failures are transient (plain errors)', async () => {
+  for (const r of [{ status: 503 }, 'network'] as Reply[]) {
     const t = setup([r]);
     await assert.rejects(
       take(t.open({ liveChatId: 'c', pageToken: null, token: 'tk', signal: new AbortController().signal }), 1),
-      (e: unknown) => e instanceof Error && !(e instanceof QuotaExceeded) && !(e instanceof PermanentYtError),
+      (e: unknown) =>
+        e instanceof Error && !(e instanceof QuotaExceeded) && !(e instanceof PermanentYtError) && !(e instanceof Unauthorized),
     );
   }
 });

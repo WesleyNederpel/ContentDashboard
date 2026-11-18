@@ -39,6 +39,14 @@ export class ChatEnded extends Error {
   }
 }
 
+/** 401: Google no longer accepts the access token (expired or revoked); a fresh token may fix it. */
+export class Unauthorized extends Error {
+  constructor(message = 'YouTube API rejected the access token') {
+    super(message);
+    this.name = 'Unauthorized';
+  }
+}
+
 class TransientYtError extends Error {
   constructor(status: number) {
     super(`YouTube API answered HTTP ${status}`);
@@ -77,6 +85,7 @@ function isObj(v: unknown): v is Record<string, unknown> {
  */
 export async function checkYtResponse(res: Response, chatCall = false): Promise<void> {
   if (res.ok) return;
+  if (res.status === 401) throw new Unauthorized();
   if (PERMANENT_STATUSES.has(res.status)) {
     let reason: unknown = null;
     try {

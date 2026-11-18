@@ -78,6 +78,8 @@ export class YouTubeAuth {
    * A changed client or refresh token drops the access token that belonged to the old one.
    */
   async reload(): Promise<YouTubeAuthState> {
+    // A refresh still running for the old file would otherwise land after the reload and win.
+    if (this.refreshing) await this.refreshing;
     const before = this.secrets;
     const state = await this.init();
     const after = this.secrets;
@@ -177,6 +179,12 @@ export class YouTubeAuth {
     const token = this.accessTokenValue;
     if (this.state !== 'ok' || !token) throw new AuthError(`No valid YouTube token (state: ${this.state})`);
     return token;
+  }
+
+  /** The API answered 401 for the current access token: drop it, so the next accessToken() refreshes. */
+  invalidate(): void {
+    this.accessTokenValue = null;
+    this.expiresAtMs = 0;
   }
 
   private refresh(): Promise<boolean> {
