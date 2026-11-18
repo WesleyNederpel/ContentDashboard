@@ -4,8 +4,14 @@ export function applyFrame(list: ChatMessage[], frame: ChatFrame, limit = 50): C
   let next: ChatMessage[];
   switch (frame.type) {
     case 'chatHistory': {
-      const seen = new Set(list.map((m) => m.id));
-      next = list.slice();
+      // A non-empty history is the server's truth (drops messages deleted while disconnected).
+      // An empty one means the app restarted with no history: keep what is on screen.
+      if (frame.messages.length === 0) {
+        next = list.slice();
+        break;
+      }
+      const seen = new Set<string>();
+      next = [];
       for (const m of frame.messages) {
         if (seen.has(m.id)) continue;
         seen.add(m.id);

@@ -18,9 +18,15 @@ test('chat appends, ignores existing id', () => {
   assert.deepEqual(ids(l), ['a', 'b']);
 });
 
-test('history after reconnect dedupes, keeps existing and order', () => {
+test('a non-empty history after reconnect is authoritative: messages deleted meanwhile disappear', () => {
+  // 'a' was deleted on the server while the page was disconnected; it must not linger.
   const l = applyFrame([msg('a'), msg('b')], { type: 'chatHistory', messages: [msg('b'), msg('c'), msg('d')] });
-  assert.deepEqual(ids(l), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(ids(l), ['b', 'c', 'd']);
+});
+
+test('an empty history (app restarted) keeps the current list', () => {
+  const base = [msg('a'), msg('b')];
+  assert.deepEqual(ids(applyFrame(base, { type: 'chatHistory', messages: [] })), ['a', 'b']);
 });
 
 test('history into empty list', () => {
