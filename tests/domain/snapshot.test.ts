@@ -281,3 +281,31 @@ test('loadSettings: defaults, partial merge, per-section merge, copies', () => {
   store.putSetting('credits', 'garbage');
   assert.deepEqual(loadSettings(store), DEFAULT_SETTINGS);
 });
+
+test('loadSettings: wrong types fall back per field, unknown keys ignored, __proto__ harmless', () => {
+  const store = Store.open(':memory:');
+  store.putSetting(
+    'credits',
+    JSON.parse(
+      '{"__proto__":{"polluted":true},"evil":1,"accent":5,"speedPxPerSec":-1,"widthPct":"x","openingTitle":"Hi",' +
+        '"extraExcluded":[1,"Bob",null],"sections":[{"key":"chatters","enabled":"false","limit":"x","title":7,"evil":1},' +
+        '{"key":"nope","enabled":true},{"key":"bits","limit":0},{"key":"subs","limit":-2}]}',
+    ),
+  );
+  const s = loadSettings(store);
+  assert.equal(s.accent, '#F2711C');
+  assert.equal(s.speedPxPerSec, 55);
+  assert.equal(s.widthPct, 38);
+  assert.equal(s.openingTitle, 'Hi');
+  assert.deepEqual(s.extraExcluded, ['Bob']);
+  assert.deepEqual(s.sections[0], DEFAULT_SETTINGS.sections[0]);
+  assert.equal(s.sections[1]!.limit, 5);
+  assert.equal(s.sections[3]!.limit, 0);
+  assert.equal(s.sections.length, 5);
+  assert.equal('evil' in s, false);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  assert.equal(Object.hasOwn(s, 'polluted'), false);
+  store.putSetting('credits', { extraExcluded: 'abc' });
+  assert.deepEqual(loadSettings(store).extraExcluded, []);
+  assert.doesNotThrow(() => buildCredits({ session: null, chat: [], events: [], settings: s, ownLogin: 'x', now: NOW }));
+});

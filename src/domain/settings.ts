@@ -61,7 +61,13 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Stored values (a partial CreditsSettings) are laid over the defaults; invalid or missing means defaults. */
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+const posNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
+const limitNum = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined;
+
+/** Stored values (a partial CreditsSettings) are laid over the defaults, field by field; invalid fields keep the default. */
 export function loadSettings(store: Store): CreditsSettings {
   const result = copyDefaults();
   let stored: unknown;
@@ -71,13 +77,27 @@ export function loadSettings(store: Store): CreditsSettings {
     return result;
   }
   if (!isObject(stored)) return result;
-  const { sections, ...rest } = stored;
-  Object.assign(result, rest);
-  result.sections = copyDefaults().sections;
-  if (Array.isArray(sections)) {
+  result.openingTitle = str(stored.openingTitle) ?? result.openingTitle;
+  result.openingSubtitle = str(stored.openingSubtitle) ?? result.openingSubtitle;
+  result.closingTitle = str(stored.closingTitle) ?? result.closingTitle;
+  result.closingSubtitle = str(stored.closingSubtitle) ?? result.closingSubtitle;
+  result.accent = str(stored.accent) ?? result.accent;
+  result.speedPxPerSec = posNum(stored.speedPxPerSec) ?? result.speedPxPerSec;
+  result.widthPct = posNum(stored.widthPct) ?? result.widthPct;
+  if (Array.isArray(stored.extraExcluded)) {
+    result.extraExcluded = stored.extraExcluded.filter((x): x is string => typeof x === 'string');
+  }
+  const storedSections: unknown = stored.sections;
+  if (Array.isArray(storedSections)) {
     result.sections = result.sections.map((def) => {
-      const override = sections.find((s) => isObject(s) && s.key === def.key);
-      return isObject(override) ? ({ ...def, ...override, key: def.key } as SectionSetting) : def;
+      const override = storedSections.find((s: unknown) => isObject(s) && s.key === def.key);
+      if (!isObject(override)) return def;
+      return {
+        key: def.key,
+        enabled: bool(override.enabled) ?? def.enabled,
+        limit: limitNum(override.limit) ?? def.limit,
+        title: str(override.title) ?? def.title,
+      };
     });
   }
   return result;
