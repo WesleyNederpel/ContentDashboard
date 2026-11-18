@@ -11,6 +11,7 @@ import { loadSettings } from '../domain/settings.ts';
 import type { Logger } from '../log.ts';
 import type { AppStatus } from '../status.ts';
 import { AuthError, type TwitchAuth } from '../twitch/auth.ts';
+import type { YouTubeAuth } from '../youtube/auth.ts';
 
 export interface AppDeps {
   store: Store;
@@ -22,6 +23,9 @@ export interface AppDeps {
   now?: () => Date;
   /** Called after a successful Twitch login (the app starts EventSub here). */
   onTwitchLogin?: () => void;
+  youtubeAuth?: YouTubeAuth;
+  /** Called after a successful YouTube login (the app starts the live-chat poller here). */
+  onYouTubeLogin?: () => void;
 }
 
 const MIME: Record<string, string> = {
@@ -221,6 +225,47 @@ export function createApp(deps: AppDeps): Server {
           200,
           'text/html; charset=utf-8',
           page(`Twitch gekoppeld als ${result.login}`, 'Je kunt dit venster sluiten.'),
+          headers,
+        );
+      }
+      case '/auth/youtube': {
+        const yt = deps.youtubeAuth;
+        const notConfigured = () =>
+          send(
+            res,
+            400,
+            'text/html; charset=utf-8',
+            page('YouTube is nog niet ingesteld', 'Voer eerst npm run setup:youtube uit om je Client ID en secret op te slaan.'),
+          );
+        if (!yt) return notConfigured();
+        try {
+          res.writeHead(302, { location: yt.loginUrl(), 'cache-control': 'no-store' });
+          return void res.end();
+        } catch (e) {
+          if (!(e instanceof AuthError)) throw e;
+          return notConfigured();
+        }
+      }
+      case '/auth/youtube/callback': {
+        const yt = deps.youtubeAuth;
+        const headers = { 'referrer-policy': 'no-referrer' };
+        if (!yt) {
+          return send(res, 400, 'text/html; charset=utf-8', page('Koppelen mislukt', 'YouTube is nog niet ingesteld.'), headers);
+        }
+        const result = await yt.handleCallback(query);
+        if (!result.ok) {
+          return send(res, 400, 'text/html; charset=utf-8', page('Koppelen mislukt', result.reason), headers);
+        }
+        try {
+          deps.onYouTubeLogin?.();
+        } catch (e) {
+          log.error('Starting YouTube chat after login failed', { error: errName(e) });
+        }
+        return send(
+          res,
+          200,
+          'text/html; charset=utf-8',
+          page(`YouTube gekoppeld als ${result.channel}`, 'Je kunt dit venster sluiten.'),
           headers,
         );
       }

@@ -15,6 +15,7 @@ import type { ChatMessage } from '../../src/chat/types.ts';
 import { createApp } from '../../src/server/app.ts';
 import type { AppStatus } from '../../src/status.ts';
 import { AuthError, type TwitchAuth } from '../../src/twitch/auth.ts';
+import type { YouTubeAuth } from '../../src/youtube/auth.ts';
 
 const NOW = new Date('2026-11-18T21:00:00.000Z');
 const CLIENT_ID = 'client-id-SECRET';
@@ -25,7 +26,7 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function setup(authOver: Partial<Record<string, unknown>> = {}) {
+async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Partial<Record<string, unknown>> | null = null) {
   const dir = mkdtempSync(join(tmpdir(), 'app-test-'));
   const webRoot = join(dir, 'web');
   mkdirSync(webRoot);
@@ -42,6 +43,16 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
   const status: AppStatus = { twitch: 'connected', twitchLogin: 'wesleynederpel', overlayClients: 0, chatClients: 0 };
   const chat = new ChatHub();
   let logins = 0;
+  let ytLogins = 0;
+  const youtubeAuth =
+    ytOver === null
+      ? undefined
+      : {
+          loginUrl: () => 'https://accounts.test/auth?state=abc',
+          handleCallback: async (p: URLSearchParams) =>
+            p.get('code') === 'good' ? { ok: true, channel: 'Kanaal <b>X</b>' } : { ok: false, reason: 'Google weigerde <b>de</b> poging.' },
+          ...ytOver,
+        };
   const auth = {
     state: 'ok',
     login: 'wesleynederpel',
@@ -63,6 +74,8 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
     chat,
     now: () => NOW,
     onTwitchLogin: () => void logins++,
+    youtubeAuth: youtubeAuth as unknown as YouTubeAuth | undefined,
+    onYouTubeLogin: () => void ytLogins++,
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -72,7 +85,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { auth, store, status, chat, port, dbPath, lines, logins: () => logins };
+  return { auth, store, status, chat, port, dbPath, lines, logins: () => logins, ytLogins: () => ytLogins };
 }
 
 interface Res {
@@ -245,6 +258,45 @@ test('GET /auth/twitch/callback shows a Dutch page and starts EventSub on succes
   assert.match(bad.body, /Twitch weigerde &lt;b&gt;de&lt;\/b&gt; inlogpoging\./);
   assert.ok(!bad.body.includes('<b>de</b>'));
   assert.equal(t.logins(), 1);
+});
+
+test('GET /auth/youtube redirects, or explains in Dutch when YouTube is not set up', async () => {
+  const t = await setup({}, {});
+  const res = await get(t.port, '/auth/youtube');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, 'https://accounts.test/auth?state=abc');
+  const broken = await setup({}, {
+    loginUrl: () => {
+      throw new AuthError('YouTube is not configured');
+    },
+  });
+  const res2 = await get(broken.port, '/auth/youtube');
+  assert.equal(res2.status, 400);
+  assert.match(res2.body, /Voer eerst npm run setup:youtube uit/);
+  const absent = await setup();
+  const res3 = await get(absent.port, '/auth/youtube');
+  assert.equal(res3.status, 400);
+  assert.match(res3.body, /npm run setup:youtube/);
+});
+
+test('GET /auth/youtube/callback shows Dutch pages, escapes the channel and notifies on success', async () => {
+  const t = await setup({}, {});
+  const ok = await get(t.port, '/auth/youtube/callback?code=good&state=s');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers['referrer-policy'], 'no-referrer');
+  assert.match(ok.body, /YouTube gekoppeld als Kanaal &lt;b&gt;X&lt;\/b&gt;/);
+  assert.ok(!ok.body.includes('<b>X</b>'));
+  assert.equal(t.ytLogins(), 1);
+
+  const bad = await get(t.port, '/auth/youtube/callback?code=nope&state=s');
+  assert.equal(bad.status, 400);
+  assert.equal(bad.headers['referrer-policy'], 'no-referrer');
+  assert.match(bad.body, /Koppelen mislukt/);
+  assert.match(bad.body, /Google weigerde &lt;b&gt;de&lt;\/b&gt; poging\./);
+  assert.equal(t.ytLogins(), 1);
+
+  const absent = await setup();
+  assert.equal((await get(absent.port, '/auth/youtube/callback?code=good&state=s')).status, 400);
 });
 
 test('rejects a foreign Origin with 403', async () => {
