@@ -108,22 +108,39 @@ export class SecretStore<T = TwitchSecrets> {
 }
 
 /**
- * Used by `npm run setup:twitch`. An unreadable secrets.bin (e.g. made by another Windows user, or
+ * Shared by the setup scripts. An unreadable secrets file (e.g. made by another Windows user, or
  * damaged) is overwritten after a warning; tokens survive only when the client ID is unchanged.
  */
-export async function saveSetupSecrets(
+export async function saveClientSetup<T extends { clientId: string; clientSecret: string }>(
+  store: SecretStore<T>,
+  clientId: string,
+  clientSecret: string,
+  warn: (message: string) => void,
+  unreadableWarning: string,
+): Promise<void> {
+  let existing: T | null = null;
+  try {
+    existing = await store.load();
+  } catch {
+    warn(unreadableWarning);
+  }
+  // A new client invalidates old tokens; keep them only when the client ID is unchanged.
+  const keep = existing && existing.clientId === clientId ? existing : {};
+  await store.save({ ...keep, clientId, clientSecret } as T);
+}
+
+/** Used by `npm run setup:twitch`. */
+export function saveSetupSecrets(
   store: SecretStore,
   clientId: string,
   clientSecret: string,
   warn: (message: string) => void,
 ): Promise<void> {
-  let existing: TwitchSecrets | null = null;
-  try {
-    existing = await store.load();
-  } catch {
-    warn('Het bestaande secrets.bin kon niet worden gelezen; het wordt overschreven. Log daarna opnieuw in via /auth/twitch.');
-  }
-  // A new client invalidates old tokens; keep them only when the client ID is unchanged.
-  const keep = existing && existing.clientId === clientId ? existing : {};
-  await store.save({ ...keep, clientId, clientSecret });
+  return saveClientSetup(
+    store,
+    clientId,
+    clientSecret,
+    warn,
+    'Het bestaande secrets.bin kon niet worden gelezen; het wordt overschreven. Log daarna opnieuw in via /auth/twitch.',
+  );
 }
