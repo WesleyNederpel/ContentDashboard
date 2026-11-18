@@ -70,6 +70,8 @@ Draait er al een app op poort 4790 (bijvoorbeeld een handmatige `npm start`), da
 
 De taak onthoudt het pad naar `node.exe`. Draai `install-autostart` opnieuw na een Node-upgrade.
 
+`uninstall-autostart` verwijdert alleen de taak; een app die nog draait blijft draaien tot je afmeldt of hem stopt.
+
 ## Controle vóór de stream
 
 Open <http://127.0.0.1:4790/api/status> en kijk naar `twitch`:
@@ -93,7 +95,13 @@ npm install
 npm run build:web
 ```
 
-Start daarna de app opnieuw: beëindig de taak `StreamEndCredits` in Taakplanner en voer hem opnieuw uit, of meld je af en weer aan.
+Start daarna de app opnieuw:
+
+```
+powershell -ExecutionPolicy Bypass -File scriptsestart-autostart.ps1
+```
+
+Of meld je af en weer aan. De taak in Taakplanner beëindigen werkt niet: dat stopt alleen het `conhost.exe`-proces van de taak, terwijl de supervisor en de app blijven draaien. Een nieuwe run wacht dan op de bezette poort. Het script stopt de supervisor en de app zelf en start de taak opnieuw.
 
 ## Logs en data
 
