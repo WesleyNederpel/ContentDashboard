@@ -56,7 +56,7 @@ interface FetchCall {
   body: any;
 }
 
-function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshResult?: boolean } = {}) {
+function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshResult?: boolean; refreshThrows?: boolean } = {}) {
   mock.timers.enable({ apis: ['setTimeout'] });
   const sockets: FakeSocket[] = [];
   const calls: FetchCall[] = [];
@@ -76,6 +76,7 @@ function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshR
     },
     async refresh() {
       refreshes++;
+      if (opts.refreshThrows) throw new Error('boom');
       const ok = opts.refreshResult ?? true;
       if (!ok) auth.state = 'needs_login';
       return ok;
@@ -317,7 +318,7 @@ test('revocation is logged with subscription type and status', async () => {
 });
 
 test('not_configured or needs_login → does not connect', () => {
-  for (const state of ['not_configured', 'needs_login', 'error'] as const) {
+  for (const state of ['not_configured', 'needs_login'] as const) {
     const t = setup({ authState: state });
     t.client.start();
     assert.equal(t.sockets.length, 0);
@@ -335,4 +336,43 @@ test('stop closes the socket and prevents reconnects', async () => {
   assert.equal(t.sockets[0]!.closed, true);
   mock.timers.tick(120_000);
   assert.equal(t.sockets.length, 1);
+});
+
+test('auth state error at start still connects, status stays error until connected', async () => {
+  const t = setup({ authState: 'error' });
+  t.client.start();
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.status.twitch, 'error');
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.calls.length, 7);
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('authorization_revoked or user_removed revocation → needs_login and halt', async () => {
+  for (const reason of ['authorization_revoked', 'user_removed']) {
+    const t = setup();
+    t.client.start();
+    t.sockets[0]!.emit(welcome('S'));
+    await flush();
+    t.sockets[0]!.emit({
+      metadata: { message_id: 'v', message_type: 'revocation', message_timestamp: '2026-11-18T20:00:00Z' },
+      payload: { subscription: { type: 'channel.cheer', status: reason } },
+    });
+    assert.equal(t.status.twitch, 'needs_login');
+    assert.equal(t.sockets[0]!.closed, true);
+    mock.timers.tick(120_000);
+    assert.equal(t.sockets.length, 1);
+    mock.timers.reset();
+  }
+});
+
+test('a throwing auth.refresh() never rejects; it schedules a reconnect', async () => {
+  const t = setup({ fetchStatuses: [401], refreshThrows: true });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.status.twitch, 'error');
+  mock.timers.tick(1000);
+  assert.equal(t.sockets.length, 2);
 });

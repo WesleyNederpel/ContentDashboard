@@ -156,7 +156,8 @@ export function createApp(deps: AppDeps): Server {
         return sendJson(res, credits());
       case '/api/status':
         return sendJson(res, {
-          twitch: status.twitch,
+          // Auth changes after startup (refresh, hourly validation) must show up here too.
+          twitch: auth.state === 'ok' ? status.twitch : auth.state === 'error' ? 'error' : auth.state,
           twitchLogin: status.twitchLogin,
           overlayClients: status.overlayClients,
           session: sessionSummary(),

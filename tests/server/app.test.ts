@@ -65,7 +65,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}) {
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { store, status, port, dbPath, lines, logins: () => logins };
+  return { auth, store, status, port, dbPath, lines, logins: () => logins };
 }
 
 interface Res {
@@ -266,4 +266,18 @@ test('GET /overlay serves index.html from webRoot; paths outside webRoot are 404
 test('non-GET methods are rejected', async () => {
   const t = await setup();
   assert.equal((await get(t.port, '/api/status', {}, 'POST')).status, 405);
+});
+
+test('GET /api/status reflects auth state changes after startup', async () => {
+  const t = await setup();
+  const twitch = async () => JSON.parse((await get(t.port, '/api/status')).body).twitch;
+  assert.equal(await twitch(), 'connected');
+  t.auth.state = 'needs_login';
+  assert.equal(await twitch(), 'needs_login');
+  t.auth.state = 'error';
+  assert.equal(await twitch(), 'error');
+  t.auth.state = 'not_configured';
+  assert.equal(await twitch(), 'not_configured');
+  t.auth.state = 'ok';
+  assert.equal(await twitch(), 'connected');
 });

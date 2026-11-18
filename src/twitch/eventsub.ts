@@ -101,14 +101,15 @@ export class EventSubClient {
   start(): void {
     const state = this.#auth.state;
     this.#status.twitchLogin = this.#auth.login;
-    if (state !== 'ok') {
+    // 'error' is transient (e.g. no network yet at startup): connect anyway, accessToken() revalidates.
+    if (state !== 'ok' && state !== 'error') {
       this.#halt(state);
       return;
     }
     if (this.#running) return;
     this.#running = true;
     this.#backoffMs = INITIAL_BACKOFF_MS;
-    this.#status.twitch = 'connecting';
+    this.#status.twitch = state === 'error' ? 'error' : 'connecting';
     this.#open();
   }
 
@@ -240,7 +241,12 @@ export class EventSubClient {
           break;
         case 'revocation': {
           const sub = isObj(payload.subscription) ? payload.subscription : {};
-          this.#log.warn('EventSub subscription revoked', { type: safeLabel(sub.type), status: safeLabel(sub.status) });
+          const reason = safeLabel(sub.status);
+          this.#log.warn('EventSub subscription revoked', { type: safeLabel(sub.type), status: reason });
+          if (reason === 'authorization_revoked' || reason === 'user_removed') {
+            this.#log.error('Twitch access was revoked; open /auth/twitch to log in again');
+            this.#halt('needs_login');
+          }
           break;
         }
         default: {
@@ -281,7 +287,10 @@ export class EventSubClient {
       return;
     }
     this.#armWatchdog(timeoutMs);
-    void this.#subscribeAll(sock, sessionId);
+    this.#subscribeAll(sock, sessionId).catch((e) => {
+      this.#log.error('EventSub subscribing failed', { error: errName(e) });
+      if (this.#current === sock && this.#running) this.#scheduleReconnect('error');
+    });
   }
 
   #onReconnect(payload: Record<string, unknown>): void {
@@ -371,8 +380,16 @@ export class EventSubClient {
         return 'failed';
       }
       if (res.status === 401) {
-        if (attempt === 0 && (await this.#auth.refresh())) continue;
-        return attempt === 0 ? 'auth' : 'rejected';
+        if (attempt === 1) return 'rejected';
+        let refreshed = false;
+        try {
+          refreshed = await this.#auth.refresh();
+        } catch (e) {
+          this.#log.error('Twitch token refresh threw', { error: errName(e) });
+          return 'failed';
+        }
+        if (refreshed) continue;
+        return 'auth';
       }
       if (res.ok) return 'ok';
       this.#log.warn('EventSub subscription was not accepted', { type: sub.type, status: res.status });
