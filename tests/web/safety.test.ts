@@ -95,3 +95,43 @@ test('safeSpeed rejects NaN, Infinity and non-positive values', async () => {
   assert.equal(safeSpeed(80, 55), 80);
   for (const v of [Number.NaN, Infinity, 0, -5, '9', undefined]) assert.equal(safeSpeed(v, 55), 55);
 });
+
+test('decidePlay: not active → notActive; streaming or unknown status → streaming; active and not streaming → ok', async () => {
+  const { decidePlay } = await import('../../web/overlay/safety.ts');
+  assert.deepEqual(decidePlay(false, { streaming: false }), { ok: false, reason: 'notActive' });
+  assert.deepEqual(decidePlay(false, null), { ok: false, reason: 'notActive' });
+  assert.deepEqual(decidePlay(true, { streaming: true }), { ok: false, reason: 'streaming' });
+  assert.deepEqual(decidePlay(true, null), { ok: false, reason: 'streaming' });
+  assert.deepEqual(decidePlay(true, { streaming: false }), { ok: true });
+});
+
+test('previewAllowed is false inside OBS even with preview=1', async () => {
+  const { previewAllowed } = await import('../../web/overlay/safety.ts');
+  assert.equal(previewAllowed('?preview=1', false), true);
+  assert.equal(previewAllowed('?preview=1', true), false);
+  assert.equal(previewAllowed('', false), false);
+  assert.equal(previewAllowed('?preview=0', false), false);
+  assert.equal(previewAllowed('?start=load&preview=1', false), true);
+});
+
+test('loadCredits uses the given path', async () => {
+  const { loadCredits } = await import('../../web/overlay/safety.ts');
+  const urls: string[] = [];
+  const f = (async (url: string) => {
+    urls.push(url);
+    return { ok: true, json: async () => ({ ...real, isTest: true }) };
+  }) as unknown as typeof fetch;
+  const p = await loadCredits(f, async () => ({ streaming: false }), 100, () => NOW, '/api/credits?test=1');
+  assert.deepEqual(urls, ['/api/credits?test=1']);
+  assert.equal(p.isTest, true);
+  await loadCredits(f, async () => ({ streaming: false }), 100, () => NOW);
+  assert.equal(urls[1], '/api/credits');
+});
+
+test('a 409 answer falls back to the default credits', async () => {
+  const { loadCredits } = await import('../../web/overlay/safety.ts');
+  const f = (async () => ({ ok: false, status: 409, json: async () => ({}) })) as unknown as typeof fetch;
+  const p = await loadCredits(f, async () => ({ streaming: false }), 100, () => NOW, '/api/credits?test=1');
+  assert.equal(p.isTest, false);
+  assert.equal(p.sections.length, 2);
+});

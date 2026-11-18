@@ -1,6 +1,6 @@
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import { renderCredits } from './render.ts';
-import { fallbackPayload, loadCredits, safeSpeed } from './safety.ts';
+import { decidePlay, fallbackPayload, loadCredits, previewAllowed, safeSpeed } from './safety.ts';
 import { next, TIMINGS, type PlayerInput, type PlayerState } from './player.ts';
 import { scrollDurationMs, scrollOffset } from './scroll.ts';
 
@@ -15,7 +15,12 @@ const obsstudio = (window as unknown as { obsstudio?: ObsStudio }).obsstudio;
 const stage = document.getElementById('stage') as HTMLElement;
 const column = document.getElementById('column') as HTMLElement;
 
-let state: PlayerState = { phase: 'idle', runId: 0 };
+// Preview mode (panel iframe) only exists outside OBS: with window.obsstudio present preview=1 is ignored.
+const preview = previewAllowed(location.search, 'obsstudio' in window);
+
+let state: PlayerState = { phase: 'idle', runId: 0, test: false };
+let sourceActive = false;
+let pendingPreview: CreditsPayload | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let raf = 0;
 let payload: CreditsPayload = fallbackPayload(new Date());
@@ -65,8 +70,19 @@ function startScrolling(runId: number): void {
   after(duration, runId);
 }
 
+/** Same shape check a fetched payload gets: a usable payload has a sections array. */
+function validPreview(data: unknown): data is CreditsPayload {
+  return typeof data === 'object' && data !== null && Array.isArray((data as Partial<CreditsPayload>).sections);
+}
+
 async function load(runId: number): Promise<void> {
-  const p = await loadCredits(fetch, obsStatus, TIMINGS.fetchTimeoutMs, () => new Date());
+  let p: CreditsPayload;
+  if (preview) {
+    // Preview mode never fetches and never talks to OBS: it shows exactly what the panel posted.
+    p = pendingPreview ?? fallbackPayload(new Date());
+  } else {
+    p = await loadCredits(fetch, obsStatus, TIMINGS.fetchTimeoutMs, () => new Date(), state.test ? '/api/credits?test=1' : '/api/credits');
+  }
   if (state.runId !== runId || state.phase !== 'loading') return;
   try {
     try {
@@ -123,6 +139,24 @@ function dispatch(input: PlayerInput): void {
   }
 }
 
+function onSocketMessage(ws: WebSocket, raw: unknown): void {
+  let msg: { type?: unknown; id?: unknown; test?: unknown };
+  try {
+    msg = JSON.parse(String(raw));
+  } catch {
+    return;
+  }
+  if (msg?.type !== 'play' || msg.test !== true || typeof msg.id !== 'string') return;
+  const id = msg.id;
+  obsStatus()
+    .then((obs) => {
+      const decision = decidePlay(sourceActive, obs);
+      ws.send(JSON.stringify(decision.ok ? { type: 'playResult', id, ok: true } : { type: 'playResult', id, ok: false, reason: decision.reason }));
+      if (decision.ok) dispatch({ type: 'activate', test: true });
+    })
+    .catch(() => {});
+}
+
 function connect(): void {
   let ws: WebSocket;
   try {
@@ -132,14 +166,28 @@ function connect(): void {
     return;
   }
   ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'overlay' })));
+  ws.addEventListener('message', (e) => onSocketMessage(ws, e.data));
   ws.addEventListener('close', () => setTimeout(connect, RECONNECT_MS));
   ws.addEventListener('error', () => ws.close());
 }
 
-window.addEventListener('obsSourceActiveChanged', (e) => {
-  const active = (e as CustomEvent<{ active?: boolean }>).detail?.active;
-  dispatch({ type: active ? 'activate' : 'deactivate' });
-});
-
-connect();
-if (new URLSearchParams(location.search).get('start') === 'load') dispatch({ type: 'activate' });
+if (preview) {
+  // Only the panel (same origin) may drive the preview; OBS events and the socket are not used.
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin) return;
+    const data = e.data as { type?: unknown; payload?: unknown } | null;
+    if (data?.type !== 'previewPlay' || !validPreview(data.payload)) return;
+    pendingPreview = data.payload;
+    dispatch({ type: 'deactivate' });
+    // A new run replaces whatever the preview was showing; a stale one is stopped first.
+    dispatch({ type: 'activate' });
+  });
+} else {
+  window.addEventListener('obsSourceActiveChanged', (e) => {
+    const active = (e as CustomEvent<{ active?: boolean }>).detail?.active;
+    sourceActive = !!active;
+    dispatch({ type: active ? 'activate' : 'deactivate' });
+  });
+  connect();
+  if (new URLSearchParams(location.search).get('start') === 'load') dispatch({ type: 'activate' });
+}

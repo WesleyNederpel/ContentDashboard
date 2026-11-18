@@ -7,6 +7,20 @@ export function mayShow(payload: CreditsPayload, obs: { streaming: boolean } | n
   return obs !== null && obs.streaming === false;
 }
 
+export type PlayDecision = { ok: true } | { ok: false; reason: 'notActive' | 'streaming' };
+
+/** Test credits only play when the source is live and OBS is known to be not streaming (unknown counts as streaming). */
+export function decidePlay(sourceActive: boolean, obs: { streaming: boolean } | null): PlayDecision {
+  if (!sourceActive) return { ok: false, reason: 'notActive' };
+  if (obs === null || obs.streaming) return { ok: false, reason: 'streaming' };
+  return { ok: true };
+}
+
+/** The panel preview only works outside OBS: inside OBS a preview=1 source behaves as a normal overlay. */
+export function previewAllowed(search: string, hasObsStudio: boolean): boolean {
+  return !hasObsStudio && new URLSearchParams(search).get('preview') === '1';
+}
+
 export function fallbackPayload(now: Date): CreditsPayload {
   const d = DEFAULT_SETTINGS;
   return {
@@ -29,7 +43,7 @@ export function fallbackPayload(now: Date): CreditsPayload {
 }
 
 /** Fetches the credits; on timeout, network error, non-2xx or invalid JSON returns the fallback. */
-export async function fetchCredits(fetchFn: typeof fetch, timeoutMs: number, now: () => Date): Promise<CreditsPayload> {
+export async function fetchCredits(fetchFn: typeof fetch, timeoutMs: number, now: () => Date, path = '/api/credits'): Promise<CreditsPayload> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -40,7 +54,7 @@ export async function fetchCredits(fetchFn: typeof fetch, timeoutMs: number, now
   });
   try {
     const work = (async () => {
-      const res = await fetchFn('/api/credits', { signal: controller.signal });
+      const res = await fetchFn(path, { signal: controller.signal });
       if (!res.ok) throw new Error(`status ${res.status}`);
       return (await res.json()) as CreditsPayload;
     })();
@@ -62,8 +76,9 @@ export async function loadCredits(
   getObs: () => Promise<{ streaming: boolean } | null>,
   timeoutMs: number,
   now: () => Date,
+  path = '/api/credits',
 ): Promise<CreditsPayload> {
-  const [p, obs] = await Promise.all([fetchCredits(fetchFn, timeoutMs, now), getObs().catch(() => null)]);
+  const [p, obs] = await Promise.all([fetchCredits(fetchFn, timeoutMs, now, path), getObs().catch(() => null)]);
   if (!Array.isArray((p as Partial<CreditsPayload> | null)?.sections)) return fallbackPayload(now());
   return mayShow(p, obs) ? p : fallbackPayload(now());
 }

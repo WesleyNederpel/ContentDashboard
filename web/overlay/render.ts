@@ -11,6 +11,18 @@ export function safeWidthPct(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 10 && value <= 100 ? value : 38;
 }
 
+export function safeSide(value: unknown): 'left' | 'right' {
+  return value === 'left' ? 'left' : 'right';
+}
+
+export function safeOpacity(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0.78;
+}
+
+export function safeGap(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 40 && value <= 300 ? value : 120;
+}
+
 function el(doc: Document, tag: string, className: string, text?: string): HTMLElement {
   const node = doc.createElement(tag);
   node.className = className;
@@ -42,5 +54,8 @@ export function renderCredits(p: CreditsPayload, column: HTMLElement): void {
   const root = doc.documentElement;
   root.style.setProperty('--accent', safeAccent(p.style?.accent));
   root.style.setProperty('--width-pct', String(safeWidthPct(p.style?.widthPct)));
+  root.style.setProperty('--backdrop-opacity', String(safeOpacity(p.style?.backdropOpacity)));
+  root.style.setProperty('--section-gap', `${safeGap(p.style?.sectionGapPx)}px`);
+  root.classList.toggle('side-left', safeSide(p.style?.side) === 'left');
   column.replaceChildren(...p.sections.map((s) => renderSection(doc, s)));
 }

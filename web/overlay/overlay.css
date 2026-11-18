@@ -5,6 +5,8 @@
 :root {
   --accent: #F2711C;
   --width-pct: 38;
+  --backdrop-opacity: 0.78;
+  --section-gap: 120px;
   --ink: #F5F3EF;
 }
 
@@ -23,7 +25,10 @@ html, body {
 #backdrop {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to right, rgba(10, 10, 12, 0) 45%, rgba(10, 10, 12, 0.78) 70%);
+  background: linear-gradient(to right, rgba(10, 10, 12, 0) 45%, rgba(10, 10, 12, var(--backdrop-opacity)) 70%);
+}
+.side-left #backdrop {
+  background: linear-gradient(to left, rgba(10, 10, 12, 0) 45%, rgba(10, 10, 12, var(--backdrop-opacity)) 70%);
 }
 
 #viewport {
@@ -43,6 +48,10 @@ html, body {
   will-change: transform;
   transform: translate3d(0, 100vh, 0);
 }
+.side-left #column {
+  right: auto;
+  left: 96px;
+}
 
 .intro { margin: 0 0 240px; }
 .outro { margin: 0; }
@@ -61,7 +70,7 @@ html, body {
   color: var(--accent);
 }
 
-.section { margin: 0 0 120px; }
+.section { margin: 0 0 var(--section-gap); }
 .section-title {
   font-weight: 600;
   font-size: 20px;
