@@ -3,7 +3,9 @@ import { Store } from './db/store.ts';
 import { Ingest } from './domain/ingest.ts';
 import { SessionManager } from './domain/sessions.ts';
 import { createLogger } from './log.ts';
+import { BadgeCache } from './chat/badges.ts';
 import { ChatHub } from './chat/hub.ts';
+import { twitchChatSink } from './chat/twitch.ts';
 import { createApp } from './server/app.ts';
 import type { AppStatus } from './status.ts';
 import { TwitchAuth } from './twitch/auth.ts';
@@ -38,11 +40,17 @@ const auth = new TwitchAuth({
 
 // 'connecting' while auth.init runs; /api/status also checks auth.starting.
 const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0, chatClients: 0 };
-const eventsub = new EventSubClient({ auth, ingest, status, log, config });
+const badges = new BadgeCache({ auth, fetch, log, helixUrl: config.helixUrl });
+const eventsub = new EventSubClient({ auth, ingest, status, log, config, chat: twitchChatSink(chatHub, badges.resolve) });
 // An unreadable secrets.bin is retried by auth; once it loads, EventSub starts like after a login.
-auth.onRecovered = () => eventsub.start();
+// badges.load never throws (it logs), so it is fired without awaiting.
+const onAuthed = (): void => {
+  void badges.load();
+  eventsub.start();
+};
+auth.onRecovered = onAuthed;
 
-const server = createApp({ store, auth, status, config, log, chat: chatHub, onTwitchLogin: () => eventsub.start() });
+const server = createApp({ store, auth, status, config, log, chat: chatHub, onTwitchLogin: onAuthed });
 
 let stopValidation: () => void = () => {};
 
@@ -76,7 +84,10 @@ try {
       await auth.init();
     },
     // start() connects when auth is ok and otherwise only reflects the auth state in the status.
-    startEventSub: () => eventsub.start(),
+    startEventSub: () => {
+      void badges.load();
+      eventsub.start();
+    },
     startValidation: () => auth.startHourlyValidation(),
   });
 } catch (e) {

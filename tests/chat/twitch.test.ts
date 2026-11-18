@@ -6,6 +6,7 @@ import {
   defaultColor,
   emoteUrl,
   TWITCH_CHAT_TYPES,
+  twitchChatSink,
   type BadgeResolver,
 } from '../../src/chat/twitch.ts';
 import type { ChatMessage } from '../../src/chat/types.ts';
@@ -166,4 +167,20 @@ test('broken payloads are null', () => {
   assert.equal(normalizeTwitchChat(type, { ...event, message: { text: 'x' } }, noBadges), null);
   assert.equal(normalizeTwitchChat('channel.chat.message_delete', {}, noBadges), null);
   assert.equal(normalizeTwitchChat('channel.chat.clear_user_messages', {}, noBadges), null);
+});
+
+test('twitchChatSink routes messages and removals to the hub and ignores unknown events', () => {
+  const calls: string[] = [];
+  const hub = {
+    add: (m: ChatMessage) => calls.push(`add:${m.id}`),
+    remove: (r: { by: string }) => calls.push(`remove:${r.by}`),
+  };
+  const sink = twitchChatSink(hub, noBadges);
+  const msg = load('channel.chat.message');
+  sink(msg.type, msg.event);
+  sink('channel.chat.clear', {});
+  sink('channel.something.else', {});
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0]!.startsWith('add:'));
+  assert.equal(calls[1], 'remove:all');
 });

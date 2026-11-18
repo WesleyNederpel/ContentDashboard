@@ -1,3 +1,4 @@
+import type { ChatHub } from './hub.ts';
 import type { ChatBadge, ChatMessage, ChatPart, ChatRemoval } from './types.ts';
 
 type Obj = Record<string, unknown>;
@@ -171,4 +172,17 @@ export function normalizeTwitchChat(type: string, event: unknown, badges: BadgeR
     default:
       return null;
   }
+}
+
+/** Builds the EventSub chat callback: normalizes each event and feeds the hub. */
+export function twitchChatSink(
+  hub: Pick<ChatHub, 'add' | 'remove'>,
+  badges: BadgeResolver,
+): (type: string, event: unknown) => void {
+  return (type, event) => {
+    const r = normalizeTwitchChat(type, event, badges);
+    if (!r) return;
+    if ('message' in r) hub.add(r.message);
+    else hub.remove(r.removal);
+  };
 }

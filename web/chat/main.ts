@@ -33,9 +33,13 @@ function paint(): void {
   }
   for (const m of messages) {
     if (shown.has(m.id)) continue;
-    const el = build(renderMessage(m));
-    shown.set(m.id, el);
-    listEl.appendChild(el);
+    try {
+      const el = build(renderMessage(m));
+      shown.set(m.id, el);
+      listEl.appendChild(el);
+    } catch {
+      // one malformed message must never block the ones after it
+    }
   }
 }
 
