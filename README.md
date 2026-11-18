@@ -8,6 +8,16 @@ Lokale app die stream-eindcredits voor een Twitch-streamer maakt, met chat, subs
 2. Voer `npm run setup:twitch` uit en geef Client ID en Client secret op wanneer erom gevraagd wordt. Ze worden versleuteld opgeslagen (Windows DPAPI); zet ze nooit in bestanden, logs of de repo.
 3. Start de app en open <http://localhost:4790/auth/twitch> om in te loggen en toestemming te geven.
 
+## YouTube koppelen (voor de chat)
+
+1. Maak in de Google Cloud Console een project met de YouTube Data API v3 aan en een OAuth-client van het type Web application met redirect-URL `http://localhost:4790/auth/youtube/callback`.
+2. Voer `npm run setup:youtube` uit en geef Client ID en Client secret op. Ze worden versleuteld opgeslagen (Windows DPAPI) in `%APPDATA%\stream-end-credits\youtube.bin`; zet ze nooit in bestanden, logs of de repo.
+3. Start de app en open <http://localhost:4790/auth/youtube> om in te loggen.
+
+Zolang de OAuth-app de status Testing heeft, verloopt de refresh token na 7 dagen: `youtube` in `/api/status` wordt dan `needs_login`. Log opnieuw in via dezelfde URL.
+
+YouTube-chat werkt alleen zolang er een Twitch-streamsessie open is; de app zoekt elke 60 s naar een actieve uitzending. Het kost ongeveer 5.400 quotumeenheden per stream van 3 uur (`liveChatMessages.list`; standaard dagquotum 10.000). Is het dagquotum op, dan pauzeert de YouTube-chat tot de volgende dag. Twitch gaat gewoon door.
+
 ## Installeren
 
 ```
@@ -32,6 +42,21 @@ Status: <http://127.0.0.1:4790/api/status>. Overlay: <http://127.0.0.1:4790/over
 - "Refresh browser when scene becomes active": **uit**.
 - Page permissions: minstens "Read access to OBS status information".
 
+### Chat
+
+Eén pagina `/chat` voor alle chatbronnen (Twitch en YouTube). Parameters in de URL:
+
+| Parameter | Betekenis | Standaard |
+|---|---|---|
+| `size` | Lettergrootte in px; badges, emotes en iconen schalen mee | 30 |
+| `bg` | Dekking van de zwarte achtergrond, 0–1 | 0 |
+
+| Bron | Scenes | URL | Afmeting |
+|---|---|---|---|
+| `Chat` | StartingSoon, BeRightBack (ook in de verticale canvas) | `http://127.0.0.1:4790/chat?size=42` | 750 × 450 |
+| `ChatBottom` | Main, WoS | `http://127.0.0.1:4790/chat?size=32` | 750 × 450 |
+| `Chatbox` | JustChatting | `http://127.0.0.1:4790/chat?size=28&bg=0.15` | 600 × 1080 |
+
 ## Autostart
 
 Start de app bij aanmelden via Taakplanner (taak `StreamEndCredits`), zonder venster en met automatische herstart na een crash.
@@ -52,6 +77,8 @@ Open <http://127.0.0.1:4790/api/status> en kijk naar `twitch`:
 - `connected`: goed, de app telt mee.
 - `needs_login`: open <http://localhost:4790/auth/twitch> en log opnieuw in.
 - `error`: kijk in de logs (zie hieronder).
+
+Kijk ook naar `youtube`: `idle` (niet live) en `connected` (chat actief) zijn goed; `not_configured` betekent dat `npm run setup:youtube` nog moet; `needs_login`: log opnieuw in via <http://localhost:4790/auth/youtube>; `error`: kijk in de logs. `chatClients` is het aantal open chatpagina's (OBS-bronnen).
 
 ## Problemen oplossen
 
@@ -75,6 +102,7 @@ Alles staat in `%APPDATA%\stream-end-credits` (of de map in `STREAM_CREDITS_DATA
 - `logs\` met een logbestand per dag (14 dagen bewaard)
 - `credits.db` met tellingen per stream
 - `secrets.bin` met de versleutelde Twitch-gegevens. Deel dit bestand nooit.
+- `youtube.bin` met de versleutelde YouTube-gegevens. Deel dit bestand nooit.
 
 ## Demo
 
