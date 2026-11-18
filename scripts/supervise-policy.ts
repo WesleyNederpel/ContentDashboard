@@ -16,19 +16,26 @@ export class RestartPolicy {
   }
 }
 
+export const STOP_GRACE_MS = 5_000;
+
 export interface ChildLike {
+  pid?: number | undefined;
   kill(signal?: NodeJS.Signals): boolean;
+  send?(message: unknown): boolean;
   once(event: 'exit', cb: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
-  once(event: 'error', cb: (err: Error) => void): unknown;
+  on(event: 'error', cb: (err: Error) => void): unknown;
 }
 
 export interface SuperviseLog {
   info(msg: string, meta?: Record<string, unknown>): void;
+  warn(msg: string, meta?: Record<string, unknown>): void;
   error(msg: string, meta?: Record<string, unknown>): void;
 }
 
 export interface SupervisorDeps {
   spawn: () => ChildLike;
+  /** Resolves true when an app already answers on its port (1 s timeout inside the real probe). */
+  probe: () => Promise<boolean>;
   now: () => number;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
@@ -38,19 +45,54 @@ export interface SupervisorDeps {
 
 export interface Supervisor {
   start(): void;
-  /** Forward the signal to the child and never restart again. */
-  stop(signal: NodeJS.Signals): void;
+  /** Ask the child to shut down gracefully (hard kill after a grace period) and never restart again. */
+  stop(): void;
 }
 
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const policy = new RestartPolicy();
   let child: ChildLike | null = null;
   let timer: unknown = null;
+  let killTimer: unknown = null;
   let stopping = false;
+  let probing = false;
+  let warnedExternal = false;
   let startedAt = 0;
+  let stopped = false;
+
+  function done(): void {
+    if (stopped) return;
+    stopped = true;
+    if (killTimer !== null) deps.clearTimer(killTimer);
+    killTimer = null;
+    deps.onStopped();
+  }
+
+  function attempt(): void {
+    timer = null;
+    probing = true;
+    void deps.probe().then(
+      (busy) => afterProbe(busy),
+      () => afterProbe(false),
+    );
+  }
+
+  function afterProbe(busy: boolean): void {
+    probing = false;
+    if (stopping) return done();
+    if (busy) {
+      if (!warnedExternal) {
+        warnedExternal = true;
+        deps.log.warn('app draait al buiten de supervisor; wachten tot de poort vrij is');
+      }
+      timer = deps.setTimer(attempt, policy.onExit(0));
+      return;
+    }
+    warnedExternal = false;
+    launch();
+  }
 
   function launch(): void {
-    timer = null;
     startedAt = deps.now();
     let handled = false;
     const c = deps.spawn();
@@ -59,31 +101,50 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (handled) return;
       handled = true;
       child = null;
-      if (stopping) {
-        deps.onStopped();
-        return;
-      }
+      if (stopping) return done();
       const delay = policy.onExit(deps.now() - startedAt);
       deps.log.error('app exited, restarting', { ...info, restartInMs: delay });
-      timer = deps.setTimer(launch, delay);
+      timer = deps.setTimer(attempt, delay);
     };
     c.once('exit', (code, signal) => finish({ code, signal }));
-    c.once('error', (err) => finish({ error: err.message }));
+    c.on('error', (err) => {
+      // An error with a pid is a failed kill/send: the child may still run, so keep waiting for its exit.
+      if (c.pid !== undefined) {
+        deps.log.error('app child error', { error: err.message });
+        return;
+      }
+      finish({ error: err.message });
+    });
   }
 
   return {
     start(): void {
       deps.log.info('supervisor started');
-      launch();
+      attempt();
     },
-    stop(signal: NodeJS.Signals): void {
+    stop(): void {
+      if (stopping) return;
       stopping = true;
       if (timer !== null) {
         deps.clearTimer(timer);
         timer = null;
       }
-      if (child) child.kill(signal);
-      else deps.onStopped();
+      if (child) {
+        const c = child;
+        let sent = false;
+        try {
+          sent = c.send?.({ type: 'shutdown' }) ?? false;
+        } catch {
+          sent = false;
+        }
+        if (!sent) c.kill();
+        killTimer = deps.setTimer(() => {
+          killTimer = null;
+          c.kill();
+        }, STOP_GRACE_MS);
+      } else if (!probing) {
+        done();
+      }
     },
   };
 }

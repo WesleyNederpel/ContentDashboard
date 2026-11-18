@@ -60,3 +60,10 @@ function shutdown(signal: string): void {
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// Under the supervisor (IPC channel) Windows cannot deliver SIGTERM gracefully: it sends a message instead.
+if (process.send) {
+  process.on('message', (m) => {
+    if (typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'shutdown') shutdown('supervisor shutdown');
+  });
+}

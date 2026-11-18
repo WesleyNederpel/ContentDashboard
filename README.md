@@ -41,6 +41,8 @@ powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1
 powershell -ExecutionPolicy Bypass -File scripts\uninstall-autostart.ps1
 ```
 
+Draait er al een app op poort 4790 (bijvoorbeeld een handmatige `npm start`), dan start de taak er geen tweede naast: hij wacht en probeert het later opnieuw. Stop de handmatige app dan.
+
 ## Logs en data
 
 Alles staat in `%APPDATA%\stream-end-credits` (of de map in `STREAM_CREDITS_DATA_DIR`):

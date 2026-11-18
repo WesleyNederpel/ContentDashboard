@@ -6,10 +6,19 @@ import { createLogger } from '../src/log.ts';
 import { createSupervisor } from './supervise-policy.ts';
 
 const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const log = createLogger(loadConfig(process.env).logDir);
+const config = loadConfig(process.env);
+const log = createLogger(config.logDir);
 
 const supervisor = createSupervisor({
-  spawn: () => spawn(process.execPath, ['src/main.ts'], { cwd: repoRoot, stdio: 'ignore', windowsHide: true }),
+  spawn: () => spawn(process.execPath, ['src/main.ts'], { cwd: repoRoot, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true }),
+  probe: async () => {
+    try {
+      await fetch(`http://127.0.0.1:${config.port}/api/status`, { signal: AbortSignal.timeout(1000) });
+      return true;
+    } catch {
+      return false;
+    }
+  },
   now: () => Date.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
@@ -20,6 +29,6 @@ const supervisor = createSupervisor({
   },
 });
 
-process.on('SIGINT', () => supervisor.stop('SIGINT'));
-process.on('SIGTERM', () => supervisor.stop('SIGTERM'));
+process.on('SIGINT', () => supervisor.stop());
+process.on('SIGTERM', () => supervisor.stop());
 supervisor.start();
