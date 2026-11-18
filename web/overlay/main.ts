@@ -1,6 +1,6 @@
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import { renderCredits } from './render.ts';
-import { fallbackPayload, fetchCredits, mayShow } from './safety.ts';
+import { fallbackPayload, loadCredits, safeSpeed } from './safety.ts';
 import { next, TIMINGS, type PlayerInput, type PlayerState } from './player.ts';
 import { scrollDurationMs, scrollOffset } from './scroll.ts';
 
@@ -54,7 +54,7 @@ function after(ms: number, runId: number): void {
 
 function startScrolling(runId: number): void {
   const viewport = window.innerHeight;
-  const speed = payload.style?.speedPxPerSec > 0 ? payload.style.speedPxPerSec : FALLBACK_SPEED;
+  const speed = safeSpeed(payload.style?.speedPxPerSec, FALLBACK_SPEED);
   const duration = scrollDurationMs(column.offsetHeight, viewport, speed);
   const t0 = performance.now();
   const tick = (now: number): void => {
@@ -66,15 +66,22 @@ function startScrolling(runId: number): void {
 }
 
 async function load(runId: number): Promise<void> {
-  let p = await fetchCredits(fetch, TIMINGS.fetchTimeoutMs, () => new Date());
-  // A payload without a sections array is invalid; never show an error, show the fallback instead.
-  if (!Array.isArray(p?.sections)) p = fallbackPayload(new Date());
-  const obs = await obsStatus();
-  if (!mayShow(p, obs)) p = fallbackPayload(new Date());
+  const p = await loadCredits(fetch, obsStatus, TIMINGS.fetchTimeoutMs, () => new Date());
   if (state.runId !== runId || state.phase !== 'loading') return;
-  payload = p;
-  renderCredits(payload, column);
-  column.style.transform = `translate3d(0, ${window.innerHeight}px, 0)`;
+  try {
+    try {
+      renderCredits(p, column);
+      payload = p;
+    } catch {
+      // Malformed contents (e.g. rows is not an array): never show an error, show the fallback.
+      payload = fallbackPayload(new Date());
+      renderCredits(payload, column);
+    }
+    column.style.transform = `translate3d(0, ${window.innerHeight}px, 0)`;
+  } catch {
+    dispatch({ type: 'deactivate' });
+    return;
+  }
   dispatch({ type: 'loaded', runId });
 }
 
@@ -88,7 +95,7 @@ function dispatch(input: PlayerInput): void {
       clearTimeout(timer);
       stopScrolling();
       setFade(0, 0);
-      void load(runId);
+      load(runId).catch(() => dispatch({ type: 'deactivate' }));
       break;
     case 'fadingIn':
       setFade(TIMINGS.fadeInMs, 1);

@@ -45,3 +45,22 @@ export async function fetchCredits(fetchFn: typeof fetch, timeoutMs: number, now
     clearTimeout(timer);
   }
 }
+
+/**
+ * Fetches the credits and the OBS status in parallel (so the whole load stays within `timeoutMs`
+ * when the obs status is slow) and returns what may be shown; invalid or unsafe payloads become the fallback.
+ */
+export async function loadCredits(
+  fetchFn: typeof fetch,
+  getObs: () => Promise<{ streaming: boolean } | null>,
+  timeoutMs: number,
+  now: () => Date,
+): Promise<CreditsPayload> {
+  const [p, obs] = await Promise.all([fetchCredits(fetchFn, timeoutMs, now), getObs().catch(() => null)]);
+  if (!Array.isArray((p as Partial<CreditsPayload> | null)?.sections)) return fallbackPayload(now());
+  return mayShow(p, obs) ? p : fallbackPayload(now());
+}
+
+export function safeSpeed(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}

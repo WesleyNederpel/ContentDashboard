@@ -67,3 +67,28 @@ test('fetchCredits falls back after timeout or error', async (t) => {
   const badJson = (async () => new Response('not json', { status: 200 })) as unknown as typeof fetch;
   assert.deepEqual(await fetchCredits(badJson, 3000, () => NOW), fallbackPayload(NOW));
 });
+
+test('loadCredits runs fetch and obs status in parallel and stays within the budget', async () => {
+  const { loadCredits } = await import('../../web/overlay/safety.ts');
+  const slowFetch = (() => new Promise(() => {})) as unknown as typeof fetch;
+  const slowObs = () => new Promise<null>((r) => setTimeout(() => r(null), 200));
+  const t0 = Date.now();
+  const p = await loadCredits(slowFetch, slowObs, 200, () => NOW);
+  assert.ok(Date.now() - t0 < 350, 'took longer than max(fetch, obs)');
+  assert.deepEqual(p.sections.map((s) => s.key), ['opening', 'closing']);
+});
+
+test('loadCredits falls back on a payload without sections and on unsafe test sessions', async () => {
+  const { loadCredits } = await import('../../web/overlay/safety.ts');
+  const json = (body: unknown) => (async () => ({ ok: true, json: async () => body })) as unknown as typeof fetch;
+  const obs = async () => ({ streaming: true });
+  assert.equal((await loadCredits(json({}), obs, 100, () => NOW)).sections.length, 2);
+  assert.equal((await loadCredits(json({ ...real, isTest: true }), obs, 100, () => NOW)).isTest, false);
+  assert.equal((await loadCredits(json(real), obs, 100, () => NOW)).sessionId, real.sessionId);
+});
+
+test('safeSpeed rejects NaN, Infinity and non-positive values', async () => {
+  const { safeSpeed } = await import('../../web/overlay/safety.ts');
+  assert.equal(safeSpeed(80, 55), 80);
+  for (const v of [Number.NaN, Infinity, 0, -5, '9', undefined]) assert.equal(safeSpeed(v, 55), 55);
+});
