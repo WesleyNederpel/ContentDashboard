@@ -21,6 +21,8 @@ export interface YouTubeAuthDeps {
 const STATE_TTL_MS = 10 * 60 * 1000;
 const REFRESH_MARGIN_MS = 60 * 1000;
 const FALLBACK_CHANNEL = 'je YouTube-kanaal';
+// Google access tokens last an hour; assume that when a response leaves expires_in out.
+const DEFAULT_EXPIRES_IN_S = 3600;
 
 class TransientError extends Error {
   constructor(status: number) {
@@ -69,6 +71,27 @@ export class YouTubeAuth {
     if (!s || !s.clientId || !s.clientSecret) this.state = 'not_configured';
     else this.state = s.refreshToken ? 'ok' : 'needs_login';
     return this.state;
+  }
+
+  /**
+   * Re-reads youtube.bin, so `npm run setup:youtube` while the app runs takes effect at the next login.
+   * A changed client or refresh token drops the access token that belonged to the old one.
+   */
+  async reload(): Promise<YouTubeAuthState> {
+    const before = this.secrets;
+    const state = await this.init();
+    const after = this.secrets;
+    const same =
+      !!before &&
+      !!after &&
+      before.clientId === after.clientId &&
+      before.clientSecret === after.clientSecret &&
+      before.refreshToken === after.refreshToken;
+    if (!same) {
+      this.accessTokenValue = null;
+      this.expiresAtMs = 0;
+    }
+    return state;
   }
 
   loginUrl(): string {
@@ -228,7 +251,8 @@ export class YouTubeAuth {
     }
     const j = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
     if (!j.access_token) return null;
-    return { accessToken: j.access_token, refreshToken: j.refresh_token, expiresIn: j.expires_in ?? 0 };
+    const expiresIn = typeof j.expires_in === 'number' && j.expires_in > 0 ? j.expires_in : DEFAULT_EXPIRES_IN_S;
+    return { accessToken: j.access_token, refreshToken: j.refresh_token, expiresIn };
   }
 
   /** The channel name is cosmetic: any failure here falls back to a generic name instead of failing the login. */

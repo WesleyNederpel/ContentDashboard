@@ -54,6 +54,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
     ytOver === null
       ? undefined
       : {
+          reload: async () => 'needs_login',
           loginUrl: () => 'https://accounts.test/auth?state=abc',
           handleCallback: async (p: URLSearchParams) =>
             p.get('code') === 'good' ? { ok: true, channel: 'Kanaal <b>X</b>' } : { ok: false, reason: 'Google weigerde <b>de</b> poging.' },
@@ -297,6 +298,27 @@ test('GET /auth/youtube redirects, or explains in Dutch when YouTube is not set 
   const res3 = await get(absent.port, '/auth/youtube');
   assert.equal(res3.status, 400);
   assert.match(res3.body, /npm run setup:youtube/);
+});
+
+test('GET /auth/youtube reloads youtube.bin before building the login URL', async () => {
+  const order: string[] = [];
+  let configured = false;
+  const t = await setup({}, {
+    reload: async () => {
+      order.push('reload');
+      configured = true;
+      return 'needs_login';
+    },
+    loginUrl: () => {
+      order.push('loginUrl');
+      if (!configured) throw new AuthError('YouTube is not configured');
+      return 'https://accounts.test/auth?state=new';
+    },
+  });
+  const res = await get(t.port, '/auth/youtube');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, 'https://accounts.test/auth?state=new');
+  assert.deepEqual(order, ['reload', 'loginUrl']);
 });
 
 test('GET /auth/youtube/callback shows Dutch pages, escapes the channel and notifies on success', async () => {

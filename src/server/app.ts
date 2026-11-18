@@ -245,6 +245,8 @@ export function createApp(deps: AppDeps): Server {
             page('YouTube is nog niet ingesteld', 'Voer eerst npm run setup:youtube uit om je Client ID en secret op te slaan.'),
           );
         if (!yt) return notConfigured();
+        // Always log in with the current youtube.bin (setup may have run while the app was running).
+        await yt.reload();
         try {
           res.writeHead(302, { location: yt.loginUrl(), 'cache-control': 'no-store' });
           return void res.end();

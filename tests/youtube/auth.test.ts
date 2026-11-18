@@ -248,3 +248,67 @@ test('accessToken throws AuthError when login is needed', async () => {
   await h.ready();
   await assert.rejects(h.auth.accessToken(), AuthError);
 });
+
+test('a token response without expires_in is treated as valid for an hour, not refreshed on every call', async () => {
+  const h = harness(
+    [
+      () => ({ status: 200, json: { access_token: 'at-a' } }),
+      () => ({ status: 200, json: { access_token: 'at-b' } }),
+    ],
+    { ...CREDS, refreshToken: 'rt' },
+  );
+  await h.ready();
+  assert.equal(await h.auth.accessToken(), 'at-a');
+  assert.equal(await h.auth.accessToken(), 'at-a');
+  h.advance(3000 * 1000);
+  assert.equal(await h.auth.accessToken(), 'at-a');
+  assert.equal(h.calls.length, 1);
+  h.advance(541 * 1000);
+  assert.equal(await h.auth.accessToken(), 'at-b');
+});
+
+test('reload picks up a youtube.bin written by setup while the app runs (not_configured -> needs_login)', async () => {
+  const h = harness([], null);
+  assert.equal(await h.ready(), 'not_configured');
+  await h.store.save(CREDS);
+  assert.equal(await h.auth.reload(), 'needs_login');
+  assert.equal(h.auth.state, 'needs_login');
+  assert.equal(new URL(h.auth.loginUrl()).searchParams.get('client_id'), 'cid');
+});
+
+test('reload with a new client drops the old client and token; the login saves the new client', async () => {
+  const h = harness(
+    [
+      () => ({ status: 200, json: { access_token: 'at-old', expires_in: 3600 } }),
+      tokenOk({ access_token: 'at-new', refresh_token: 'rt-new' }),
+      channelOk('Nieuw'),
+    ],
+    { clientId: 'old-cid', clientSecret: 'old-secret', refreshToken: 'rt-old', channelTitle: 'Oud' },
+  );
+  await h.ready();
+  assert.equal(await h.auth.accessToken(), 'at-old');
+  // What `npm run setup:youtube` writes for a different client: no tokens kept.
+  await h.store.save({ clientId: 'new-cid', clientSecret: 'new-secret' });
+  assert.equal(await h.auth.reload(), 'needs_login');
+  await assert.rejects(h.auth.accessToken(), AuthError);
+  const url = h.auth.loginUrl();
+  assert.equal(new URL(url).searchParams.get('client_id'), 'new-cid');
+  const r = await h.auth.handleCallback(new URLSearchParams({ code: 'c', state: stateOf(url) }));
+  assert.equal(r.ok, true);
+  const exchange = new URLSearchParams(h.calls[1]!.body);
+  assert.equal(exchange.get('client_id'), 'new-cid');
+  assert.equal(exchange.get('client_secret'), 'new-secret');
+  const saved = await h.store.load();
+  assert.equal(saved?.clientId, 'new-cid');
+  assert.equal(saved?.clientSecret, 'new-secret');
+  assert.equal(saved?.refreshToken, 'rt-new');
+});
+
+test('reload of an unchanged file keeps the current access token (no extra refresh)', async () => {
+  const h = harness([() => ({ status: 200, json: { access_token: 'at-a', expires_in: 3600 } })], { ...CREDS, refreshToken: 'rt' });
+  await h.ready();
+  assert.equal(await h.auth.accessToken(), 'at-a');
+  assert.equal(await h.auth.reload(), 'ok');
+  assert.equal(await h.auth.accessToken(), 'at-a');
+  assert.equal(h.calls.length, 1);
+});
