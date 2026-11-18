@@ -1,7 +1,7 @@
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import { renderCredits } from './render.ts';
-import { decidePlay, fallbackPayload, loadCredits, previewAllowed, safeSpeed } from './safety.ts';
-import { next, TIMINGS, type PlayerInput, type PlayerState } from './player.ts';
+import { decidePlay, fallbackPayload, hasSections, loadCredits, previewAllowed, safeSpeed } from './safety.ts';
+import { next, realRunActive, TIMINGS, type PlayerInput, type PlayerState } from './player.ts';
 import { scrollDurationMs, scrollOffset } from './scroll.ts';
 
 const FALLBACK_SPEED = 55;
@@ -68,11 +68,6 @@ function startScrolling(runId: number): void {
   };
   raf = requestAnimationFrame(tick);
   after(duration, runId);
-}
-
-/** Same shape check a fetched payload gets: a usable payload has a sections array. */
-function validPreview(data: unknown): data is CreditsPayload {
-  return typeof data === 'object' && data !== null && Array.isArray((data as Partial<CreditsPayload>).sections);
 }
 
 async function load(runId: number): Promise<void> {
@@ -150,11 +145,11 @@ function onSocketMessage(ws: WebSocket, raw: unknown): void {
   const id = msg.id;
   obsStatus()
     .then((obs) => {
-      const decision = decidePlay(sourceActive, obs);
+      const decision = decidePlay(sourceActive, obs, realRunActive(state));
       ws.send(JSON.stringify(decision.ok ? { type: 'playResult', id, ok: true } : { type: 'playResult', id, ok: false, reason: decision.reason }));
       if (decision.ok) dispatch({ type: 'activate', test: true });
     })
-    .catch(() => {});
+    .catch(() => console.warn('play request failed'));
 }
 
 function connect(): void {
@@ -176,7 +171,7 @@ if (preview) {
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin) return;
     const data = e.data as { type?: unknown; payload?: unknown } | null;
-    if (data?.type !== 'previewPlay' || !validPreview(data.payload)) return;
+    if (data?.type !== 'previewPlay' || !hasSections(data.payload)) return;
     pendingPreview = data.payload;
     dispatch({ type: 'deactivate' });
     // A new run replaces whatever the preview was showing; a stale one is stopped first.

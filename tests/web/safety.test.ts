@@ -105,6 +105,23 @@ test('decidePlay: not active → notActive; streaming or unknown status → stre
   assert.deepEqual(decidePlay(true, { streaming: false }), { ok: true });
 });
 
+test('decidePlay refuses with busy while a real run is active, after notActive and before streaming', async () => {
+  const { decidePlay } = await import('../../web/overlay/safety.ts');
+  assert.deepEqual(decidePlay(true, { streaming: false }, true), { ok: false, reason: 'busy' });
+  assert.deepEqual(decidePlay(true, { streaming: true }, true), { ok: false, reason: 'busy' });
+  assert.deepEqual(decidePlay(false, { streaming: false }, true), { ok: false, reason: 'notActive' });
+  assert.deepEqual(decidePlay(true, { streaming: false }, false), { ok: true });
+});
+
+test('hasSections accepts only objects with a sections array', async () => {
+  const { hasSections } = await import('../../web/overlay/safety.ts');
+  assert.equal(hasSections(real), true);
+  assert.equal(hasSections({ sections: 'x' }), false);
+  assert.equal(hasSections({}), false);
+  assert.equal(hasSections(null), false);
+  assert.equal(hasSections('x'), false);
+});
+
 test('previewAllowed is false inside OBS even with preview=1', async () => {
   const { previewAllowed } = await import('../../web/overlay/safety.ts');
   assert.equal(previewAllowed('?preview=1', false), true);

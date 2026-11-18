@@ -3,7 +3,7 @@ export interface OverlayLink {
   send(data: string): void;
 }
 
-export type PlayFailure = 'live' | 'noOverlay' | 'notActive' | 'streaming' | 'timeout';
+export type PlayFailure = 'live' | 'noOverlay' | 'notActive' | 'busy' | 'streaming' | 'timeout';
 export type PlayResult = { ok: true } | { ok: false; reason: PlayFailure };
 
 interface Pending {
@@ -72,7 +72,7 @@ export class PlayCoordinator {
     const p = this.pending.get(m.id);
     if (!p || !p.waiting.delete(l)) return;
     if (m.ok) return p.finish({ ok: true });
-    p.firstReason ??= m.reason === 'streaming' ? 'streaming' : 'notActive';
+    p.firstReason ??= m.reason === 'streaming' || m.reason === 'busy' ? m.reason : 'notActive';
     this.settle(p);
   }
 

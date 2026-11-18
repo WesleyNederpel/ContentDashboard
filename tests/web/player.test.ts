@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { next, TIMINGS, type PlayerState } from '../../web/overlay/player.ts';
+import { next, realRunActive, TIMINGS, type PlayerState } from '../../web/overlay/player.ts';
 
 const idle: PlayerState = { phase: 'idle', runId: 0, test: false };
 
@@ -65,4 +65,19 @@ test('activate with test true starts a test run; a real activate during it start
 test('a test activate never replaces a real run that is still starting', () => {
   const s: PlayerState = { phase: 'loading', runId: 2, test: false };
   assert.equal(next(s, { type: 'activate', test: true }), s);
+});
+
+test('a test activate is refused in every non-idle phase of a real run, and allowed over a test run', () => {
+  for (const phase of ['loading', 'fadingIn', 'scrolling', 'fadingOut', 'stopping'] as const) {
+    const s: PlayerState = { phase, runId: 3, test: false };
+    assert.equal(next(s, { type: 'activate', test: true }), s);
+  }
+  assert.deepEqual(next({ phase: 'scrolling', runId: 3, test: true }, { type: 'activate', test: true }), { phase: 'loading', runId: 4, test: true });
+  assert.deepEqual(next({ phase: 'idle', runId: 3, test: false }, { type: 'activate', test: true }), { phase: 'loading', runId: 4, test: true });
+});
+
+test('realRunActive is true only for a non-idle real run', () => {
+  assert.equal(realRunActive({ phase: 'scrolling', runId: 1, test: false }), true);
+  assert.equal(realRunActive({ phase: 'idle', runId: 1, test: false }), false);
+  assert.equal(realRunActive({ phase: 'scrolling', runId: 1, test: true }), false);
 });

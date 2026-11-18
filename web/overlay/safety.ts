@@ -7,11 +7,13 @@ export function mayShow(payload: CreditsPayload, obs: { streaming: boolean } | n
   return obs !== null && obs.streaming === false;
 }
 
-export type PlayDecision = { ok: true } | { ok: false; reason: 'notActive' | 'streaming' };
+export type PlayDecision = { ok: true } | { ok: false; reason: 'notActive' | 'busy' | 'streaming' };
 
 /** Test credits only play when the source is live and OBS is known to be not streaming (unknown counts as streaming). */
-export function decidePlay(sourceActive: boolean, obs: { streaming: boolean } | null): PlayDecision {
+export function decidePlay(sourceActive: boolean, obs: { streaming: boolean } | null, realRunActive = false): PlayDecision {
+  // Order: notActive, then busy (real credits are running), then streaming / unknown status.
   if (!sourceActive) return { ok: false, reason: 'notActive' };
+  if (realRunActive) return { ok: false, reason: 'busy' };
   if (obs === null || obs.streaming) return { ok: false, reason: 'streaming' };
   return { ok: true };
 }
@@ -79,8 +81,13 @@ export async function loadCredits(
   path = '/api/credits',
 ): Promise<CreditsPayload> {
   const [p, obs] = await Promise.all([fetchCredits(fetchFn, timeoutMs, now, path), getObs().catch(() => null)]);
-  if (!Array.isArray((p as Partial<CreditsPayload> | null)?.sections)) return fallbackPayload(now());
+  if (!hasSections(p)) return fallbackPayload(now());
   return mayShow(p, obs) ? p : fallbackPayload(now());
+}
+
+/** The shape check shared by fetched and previewed payloads: it must carry a sections array. */
+export function hasSections(data: unknown): data is CreditsPayload {
+  return typeof data === 'object' && data !== null && Array.isArray((data as Partial<CreditsPayload>).sections);
 }
 
 export function safeSpeed(value: unknown, fallback: number): number {

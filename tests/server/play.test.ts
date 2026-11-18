@@ -102,3 +102,12 @@ test('overlapping plays resolve independently', async () => {
   assert.deepEqual(await p1, { ok: true });
   assert.deepEqual(await p2, { ok: false, reason: 'notActive' });
 });
+
+test('a busy reply resolves with reason busy', async () => {
+  const c = new PlayCoordinator({ timeoutMs: 2000 });
+  const a = link();
+  c.add(a);
+  const p = c.play();
+  c.reply(a, { type: 'playResult', id: a.sent[0]!.id, ok: false, reason: 'busy' });
+  assert.deepEqual(await p, { ok: false, reason: 'busy' });
+});

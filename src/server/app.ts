@@ -79,6 +79,7 @@ const PLAY_MESSAGES: Record<PlayFailure, string> = {
   live: 'Er loopt een stream. Testcredits zijn uitgeschakeld.',
   noOverlay: 'De overlay is niet verbonden. Staat de Browser Source Credits in OBS?',
   notActive: 'Zet eerst de scene Ending live in Program.',
+  busy: 'De credits spelen al af. Wacht tot ze klaar zijn.',
   streaming:
     'OBS is aan het streamen, of de OBS-status is niet leesbaar. Zet bij de Browser Source Credits "Page permissions" op minstens "Read access to OBS status information".',
   timeout: 'De overlay reageerde niet.',
