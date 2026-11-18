@@ -13,6 +13,10 @@ export interface Config {
   eventsubUrl: string;
   helixUrl: string;
   oauthUrl: string;
+  youtubeSecretsPath: string;
+  googleOauthUrl: string;
+  googleTokenUrl: string;
+  youtubeApiUrl: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -37,5 +41,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     eventsubUrl: env.TWITCH_EVENTSUB_URL || 'wss://eventsub.wss.twitch.tv/ws',
     helixUrl: env.TWITCH_HELIX_URL || 'https://api.twitch.tv/helix',
     oauthUrl: 'https://id.twitch.tv/oauth2',
+    youtubeSecretsPath: join(dataDir, 'youtube.bin'),
+    googleOauthUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    googleTokenUrl: 'https://oauth2.googleapis.com/token',
+    youtubeApiUrl: env.YOUTUBE_API_URL || 'https://www.googleapis.com/youtube/v3',
   };
 }

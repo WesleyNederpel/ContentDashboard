@@ -75,7 +75,7 @@ export interface SecretIo {
 
 const nodeIo: SecretIo = { mkdir, writeFile, rename };
 
-export class SecretStore {
+export class SecretStore<T = TwitchSecrets> {
   private readonly path: string;
   private readonly protector: Protector;
   private readonly io: SecretIo;
@@ -86,7 +86,7 @@ export class SecretStore {
     this.io = io;
   }
 
-  async load(): Promise<TwitchSecrets | null> {
+  async load(): Promise<T | null> {
     let raw: Buffer;
     try {
       raw = await readFile(this.path);
@@ -94,11 +94,11 @@ export class SecretStore {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;
     }
-    return JSON.parse(await this.protector.unprotect(raw)) as TwitchSecrets;
+    return JSON.parse(await this.protector.unprotect(raw)) as T;
   }
 
   /** Atomic: a crash halfway leaves the old file intact instead of a truncated, unreadable one. */
-  async save(s: TwitchSecrets): Promise<void> {
+  async save(s: T): Promise<void> {
     const enc = await this.protector.protect(JSON.stringify(s));
     await this.io.mkdir(dirname(this.path), { recursive: true });
     const tmp = `${this.path}.tmp`;

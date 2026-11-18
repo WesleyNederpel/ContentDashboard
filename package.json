@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "build:web": "node scripts/build-web.ts",
     "setup:twitch": "node scripts/setup-twitch.ts",
+    "setup:youtube": "node scripts/setup-youtube.ts",
     "start": "node src/main.ts"
   },
   "dependencies": {
