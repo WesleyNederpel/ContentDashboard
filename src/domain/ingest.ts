@@ -52,6 +52,7 @@ export class Ingest {
           type: e.type,
           user: e.user,
           amount: e.amount,
+          gifted: e.gifted ?? false,
           currency: null,
           occurredAt: e.at,
           raw: e.raw,

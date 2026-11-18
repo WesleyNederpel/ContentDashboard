@@ -34,6 +34,7 @@ function ev(type: PaidType, user: Person | null, amount: number, min: number, ex
     user,
     amount,
     refundedCents: 0,
+    gifted: false,
     currency: null,
     occurredAt: at(min),
     ...extra,
@@ -323,4 +324,25 @@ test('loadSettings: wrong types fall back per field, unknown keys ignored, __pro
   store.putSetting('credits', { extraExcluded: 'abc' });
   assert.deepEqual(loadSettings(store).extraExcluded, []);
   assert.doesNotThrow(() => buildCredits({ session: null, chat: [], events: [], settings: s, ownLogin: 'x', now: NOW }));
+});
+
+test('gifted subs stay out of Nieuwste Subs by default', () => {
+  const p = build({ events: [ev('sub', person('anna'), 1, 1, { gifted: true }), ev('sub', person('bob'), 1, 2)] });
+  assert.deepEqual(rowsOf(p, 'subs'), [{ name: 'Bob', detail: 'Nieuwe Sub' }]);
+});
+
+test('with includeGiftedInSubs they appear with detail "Giftsub ontvangen"', () => {
+  const settings = { ...defaults(), includeGiftedInSubs: true };
+  const p = build({ settings, events: [ev('sub', person('anna'), 1, 1, { gifted: true }), ev('sub', person('bob'), 1, 2)] });
+  assert.deepEqual(rowsOf(p, 'subs'), [
+    { name: 'Bob', detail: 'Nieuwe Sub' },
+    { name: 'Anna', detail: 'Giftsub ontvangen' },
+  ]);
+});
+
+test('a viewer with a gifted sub and a later own sub shows once, with the latest event', () => {
+  const anna = person('anna');
+  const settings = { ...defaults(), includeGiftedInSubs: true };
+  const p = build({ settings, events: [ev('sub', anna, 1, 1, { gifted: true }), ev('resub', anna, 2, 5)] });
+  assert.deepEqual(rowsOf(p, 'subs'), [{ name: 'Anna', detail: '2 maanden' }]);
 });

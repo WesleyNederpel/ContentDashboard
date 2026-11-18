@@ -9,7 +9,7 @@ import type {
   SessionRow,
 } from '../domain/types.ts';
 
-const SCHEMA_V1 = `
+export const SCHEMA_V1 = `
 CREATE TABLE sessions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   started_at TEXT NOT NULL,
@@ -61,7 +61,10 @@ CREATE TABLE seen_messages (
 `;
 
 /** Index n migrates user_version n to n + 1. */
-const MIGRATIONS: string[] = [SCHEMA_V1];
+const MIGRATIONS: string[] = [
+  SCHEMA_V1,
+  'ALTER TABLE events ADD COLUMN gifted INTEGER NOT NULL DEFAULT 0;',
+];
 
 type Row = Record<string, unknown>;
 
@@ -172,13 +175,15 @@ export class Store {
   }
 
   /** Returns false when an event with this source+externalId already exists. */
-  insertEvent(e: Omit<EventRow, 'refundedCents'> & { refundedCents?: number; raw: unknown }): boolean {
+  insertEvent(
+    e: Omit<EventRow, 'refundedCents' | 'gifted'> & { refundedCents?: number; gifted?: boolean; raw: unknown },
+  ): boolean {
     const r = this.#db
       .prepare(
         `INSERT OR IGNORE INTO events
            (session_id, source, external_id, type, user_id, user_login, user_name,
-            amount, refunded_cents, currency, occurred_at, raw_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            amount, refunded_cents, currency, occurred_at, raw_json, gifted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         e.sessionId,
@@ -193,6 +198,7 @@ export class Store {
         e.currency,
         e.occurredAt.toISOString(),
         JSON.stringify(e.raw),
+        e.gifted ? 1 : 0,
       );
     return Number(r.changes) > 0;
   }
@@ -242,6 +248,7 @@ export class Store {
             : { id: r.user_id as string, login: r.user_login as string, name: r.user_name as string },
         amount: r.amount as number,
         refundedCents: r.refunded_cents as number,
+        gifted: r.gifted === 1,
         currency: r.currency as string | null,
         occurredAt: new Date(r.occurred_at as string),
       }));

@@ -3,6 +3,7 @@ import {
   bitsDetail,
   chatDetail,
   formatEuro,
+  GIFTED_SUB_DETAIL,
   giftsubDetail,
   NEW_SUB_DETAIL,
   resubDetail,
@@ -109,6 +110,7 @@ export function buildCredits(input: {
       case 'subs': {
         const latest = new Map<string, EventRow>();
         for (const e of ofType('sub', 'resub')) {
+          if (e.gifted && !settings.includeGiftedInSubs) continue;
           if (e.user) latest.set(e.user.id, e);
         }
         rows = [...latest.values()]
@@ -116,7 +118,7 @@ export function buildCredits(input: {
           .slice(0, Math.max(0, setting.limit))
           .map((e) => ({
             name: e.user!.name,
-            detail: e.type === 'sub' ? NEW_SUB_DETAIL : resubDetail(e.amount),
+            detail: e.gifted ? GIFTED_SUB_DETAIL : e.type === 'sub' ? NEW_SUB_DETAIL : resubDetail(e.amount),
           }));
         break;
       }

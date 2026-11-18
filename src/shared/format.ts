@@ -2,6 +2,7 @@ const numberFormat = new Intl.NumberFormat('nl-NL');
 const euroFormat = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
 
 export const NEW_SUB_DETAIL = 'Nieuwe Sub';
+export const GIFTED_SUB_DETAIL = 'Giftsub ontvangen';
 
 export function formatCount(n: number): string {
   return numberFormat.format(n);

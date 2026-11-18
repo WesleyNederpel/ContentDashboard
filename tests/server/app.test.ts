@@ -205,6 +205,17 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
   assert.ok(!res.body.includes(CLIENT_ID) && !res.body.includes(ACCESS));
 });
 
+test('status session summary does not count gifted subs as subs', async () => {
+  const t = await setup();
+  const sid = t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  const a = { id: '1', login: 'a', name: 'A' };
+  const base = { sessionId: sid, source: 'twitch' as const, type: 'sub' as const, user: a, amount: 1, currency: null, occurredAt: new Date('2026-11-18T20:10:00Z'), raw: {} };
+  t.store.insertEvent({ ...base, externalId: 'own' });
+  t.store.insertEvent({ ...base, externalId: 'gift', gifted: true });
+  const body = JSON.parse((await get(t.port, '/api/status')).body);
+  assert.equal(body.session.subs, 1);
+});
+
 test('GET /api/status shows the YouTube chat status and reflects YouTube auth that needs a login', async () => {
   const t = await setup({}, { state: 'ok' });
   t.status.youtube = 'connected';

@@ -61,8 +61,13 @@ test('subscribe becomes paid sub with amount 1', () => {
   });
 });
 
-test('subscribe with is_gift=true is ignored', () => {
-  assert.equal(run('channel.subscribe.gift').result, null);
+test('channel.subscribe with is_gift true becomes a gifted sub', () => {
+  const { result } = run('channel.subscribe.gift');
+  assert.equal(result?.kind, 'paid');
+  if (result?.kind !== 'paid') return;
+  assert.equal(result.type, 'sub');
+  assert.equal(result.gifted, true);
+  assert.equal(result.amount, 1);
 });
 
 test('subscription.message becomes paid resub with cumulative months, raw without message', () => {

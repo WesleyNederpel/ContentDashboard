@@ -39,19 +39,22 @@ function setup(path = ':memory:') {
   return { store, sessions, ingest: new Ingest(store, sessions) };
 }
 
-test('community gift counts its total once', () => {
+test('community gift counts its total once and its recipients are stored as gifted subs', () => {
   const { store, ingest } = setup();
   const gift = ev('channel.subscription.gift');
   assert.equal(ingest.handle(gift, now), 'stored');
   for (let i = 0; i < 5; i++) {
     const sub = load('channel.subscribe.gift', {}, `gifted-sub-${i}`);
-    assert.equal(sub, null, 'gifted subs normalize to nothing');
+    assert.ok(sub, 'gifted subs normalize to a gifted sub');
+    assert.equal(ingest.handle(sub, now), 'stored');
   }
   const session = store.getOpenSession()!;
   const events = store.events(session.id);
-  assert.equal(events.length, 1);
-  assert.equal(events[0]!.type, 'giftsub');
-  assert.equal(events[0]!.amount, 5);
+  assert.equal(events.length, 6);
+  const giftsubs = events.filter((e) => e.type === 'giftsub');
+  assert.equal(giftsubs.length, 1);
+  assert.equal(giftsubs[0]!.amount, 5);
+  assert.equal(events.filter((e) => e.type === 'sub' && e.gifted).length, 5);
 });
 
 test('same message id twice is stored once', () => {

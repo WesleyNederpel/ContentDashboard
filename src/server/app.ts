@@ -104,7 +104,9 @@ export function createApp(deps: AppDeps): Server {
     let giftsubs = 0;
     let bits = 0;
     for (const e of store.events(s.id)) {
-      if (e.type === 'sub' || e.type === 'resub') subs += 1;
+      if (e.type === 'sub' || e.type === 'resub') {
+        if (!e.gifted) subs += 1;
+      }
       else if (e.type === 'giftsub') giftsubs += e.amount;
       else if (e.type === 'cheer') bits += e.amount;
     }

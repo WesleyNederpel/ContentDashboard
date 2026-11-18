@@ -41,6 +41,7 @@ function paid(
   user: Person | null,
   amount: number,
   event: Obj,
+  gifted = false,
 ): NormalizedEvent {
   return {
     kind: 'paid',
@@ -48,6 +49,7 @@ function paid(
     externalId: meta.messageId,
     user,
     amount,
+    ...(gifted ? { gifted: true } : {}),
     at: meta.timestamp,
     raw: withoutMessage(event),
   };
@@ -75,8 +77,7 @@ function normalizeInner(
       const isGift = bool(event, 'is_gift');
       const user = person(event, 'user');
       if (isGift === null || !user) return null;
-      if (isGift) return null;
-      return paid('sub', meta, user, 1, event);
+      return paid('sub', meta, user, 1, event, isGift);
     }
     case 'channel.subscription.message': {
       const user = person(event, 'user');

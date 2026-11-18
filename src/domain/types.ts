@@ -23,6 +23,8 @@ export interface EventRow {
   user: Person | null;
   amount: number;
   refundedCents: number;
+  /** true = a sub received as a gift (channel.subscribe with is_gift). */
+  gifted: boolean;
   currency: string | null;
   occurredAt: Date;
 }
@@ -43,6 +45,7 @@ export type NormalizedEvent =
       externalId: string;
       user: Person | null;
       amount: number;
+      gifted?: boolean;
       at: Date;
       raw: unknown;
     }

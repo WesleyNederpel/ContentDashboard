@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Store } from '../../src/db/store.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { SCHEMA_V1, Store } from '../../src/db/store.ts';
 import type { Person } from '../../src/domain/types.ts';
 
 const T0 = new Date('2026-01-01T20:00:00.000Z');
@@ -91,6 +92,7 @@ test('events round-trip with a user, amount and currency', () => {
     user: anna,
     amount: 500,
     refundedCents: 100,
+    gifted: false,
     currency: 'EUR',
     occurredAt: T1,
   });
@@ -179,4 +181,34 @@ test('getLastClosedSession can skip sessions of one origin', () => {
   assert.equal(store.getLastClosedSession()?.id, b);
   assert.equal(store.getLastClosedSession('implicit')?.id, a);
   store.close();
+});
+
+test('insertEvent with gifted true reads back gifted true', () => {
+  const store = Store.open(':memory:');
+  const id = store.openSession('stream_online', T0);
+  store.insertEvent({ ...event(id, 'g1'), gifted: true });
+  store.insertEvent(event(id, 'g2'));
+  assert.deepEqual(store.events(id).map((e) => e.gifted), [true, false]);
+  store.close();
+});
+
+test('migration v2 adds events.gifted (default 0) to an existing v1 database', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sec-v1-'));
+  const file = join(dir, 'v1.db');
+  try {
+    const old = new DatabaseSync(file);
+    old.exec(SCHEMA_V1);
+    old.exec('PRAGMA user_version = 1');
+    old.exec("INSERT INTO sessions (id, started_at, origin) VALUES (1, '2026-01-01T20:00:00.000Z', 'manual')");
+    old.exec(
+      `INSERT INTO events (session_id, source, external_id, type, amount, occurred_at, raw_json)
+       VALUES (1, 'twitch', 'old1', 'sub', 1, '2026-01-01T20:05:00.000Z', '{}')`,
+    );
+    old.close();
+    const store = Store.open(file);
+    assert.equal(store.events(1)[0]?.gifted, false);
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
