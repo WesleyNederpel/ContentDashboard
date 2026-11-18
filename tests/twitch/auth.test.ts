@@ -28,7 +28,12 @@ interface Call {
 }
 type Handler = (c: Call) => { status: number; json?: unknown } | Error;
 
-function harness(handlers: Handler[], initial: TwitchSecrets | null, startMs = Date.parse('2026-03-01T12:00:00Z')) {
+function harness(
+  handlers: Handler[],
+  initial: TwitchSecrets | null,
+  startMs = Date.parse('2026-03-01T12:00:00Z'),
+  timers: { setInterval?: typeof setInterval; clearInterval?: typeof clearInterval } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'sec-auth-'));
   const store = new SecretStore(join(dir, 'secrets.bin'), b64);
   const calls: Call[] = [];
@@ -52,7 +57,7 @@ function harness(handlers: Handler[], initial: TwitchSecrets | null, startMs = D
     if (r instanceof Error) throw r;
     return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status: r.status });
   }) as typeof fetch;
-  const auth = new TwitchAuth({ secrets: store, fetch: fakeFetch, log, oauthUrl: OAUTH, now: () => new Date(nowMs) });
+  const auth = new TwitchAuth({ secrets: store, fetch: fakeFetch, log, oauthUrl: OAUTH, now: () => new Date(nowMs), ...timers });
   return {
     auth,
     store,
@@ -302,6 +307,99 @@ test('secrets never reach the logger', async () => {
       assert.ok(!all.includes(s), `log leaked ${s}`);
     }
     assert.ok(h.lines.length > 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a 503 on refresh keeps the stored tokens and sets error', async () => {
+  const h = harness([validateOk(), () => ({ status: 503 })], { ...base, accessToken: 'at1', refreshToken: 'rt1' });
+  try {
+    await h.seed();
+    await h.auth.init();
+    assert.equal(await h.auth.refresh(), false);
+    assert.equal(h.auth.state, 'error');
+    assert.equal((await h.store.load())?.refreshToken, 'rt1');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a 500 on validate does not trigger a refresh', async () => {
+  const h = harness([() => ({ status: 500 })], { ...base, accessToken: 'at1', refreshToken: 'rt1' });
+  try {
+    await h.seed();
+    assert.equal(await h.auth.init(), 'error');
+    assert.equal(h.calls.length, 1);
+    assert.equal((await h.store.load())?.refreshToken, 'rt1');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('accessToken recovers from the error state after a network failure', async () => {
+  const h = harness([() => new Error('network down'), validateOk()], { ...base, accessToken: 'at1', refreshToken: 'rt1' });
+  try {
+    await h.seed();
+    assert.equal(await h.auth.init(), 'error');
+    assert.equal(await h.auth.accessToken(), 'at1');
+    assert.equal(h.auth.state, 'ok');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('hourly validation retries from the error state', async () => {
+  let tick: () => void = () => {};
+  const h = harness([() => new Error('down'), validateOk()], { ...base, accessToken: 'at1', refreshToken: 'rt1' }, undefined, {
+    setInterval: ((fn: () => void) => {
+      tick = fn;
+      return { unref() {} };
+    }) as unknown as typeof setInterval,
+    clearInterval: (() => {}) as typeof clearInterval,
+  });
+  try {
+    await h.seed();
+    await h.auth.init();
+    assert.equal(h.auth.state, 'error');
+    h.auth.startHourlyValidation();
+    tick();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(h.auth.state, 'ok');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a failing save after a successful refresh does not reject and keeps the tokens in memory', async () => {
+  const h = harness([validateOk(), tokenOk('at2', 'rt2')], { ...base, accessToken: 'at1', refreshToken: 'rt1' });
+  try {
+    await h.seed();
+    await h.auth.init();
+    h.store.save = async () => {
+      throw new Error('disk full');
+    };
+    assert.equal(await h.auth.refresh(), true);
+    assert.equal(await h.auth.accessToken(), 'at2');
+    assert.ok(h.lines.some((l) => l.includes('could not be saved')));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('handleCallback still succeeds in memory when saving fails', async () => {
+  const h = harness([tokenOk('at1', 'rt1'), validateOk()], base);
+  try {
+    await h.seed();
+    await h.auth.init();
+    h.store.save = async () => {
+      throw new Error('dpapi failed');
+    };
+    const state = new URL(h.auth.loginUrl()).searchParams.get('state')!;
+    const r = await h.auth.handleCallback(new URLSearchParams({ code: 'c', state }));
+    assert.equal(r.ok, true);
+    assert.equal(h.auth.state, 'ok');
+    assert.equal(await h.auth.accessToken(), 'at1');
   } finally {
     h.cleanup();
   }

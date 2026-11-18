@@ -14,6 +14,13 @@ export class AuthError extends Error {
   }
 }
 
+class TransientError extends Error {
+  constructor(status: number) {
+    super(`Twitch answered HTTP ${status}`);
+    this.name = 'TransientError';
+  }
+}
+
 export interface TwitchAuthDeps {
   secrets: SecretStore;
   fetch: typeof fetch;
@@ -157,7 +164,7 @@ export class TwitchAuth {
       login: info.login,
     };
     this.expiresAtMs = this.now().getTime() + info.expiresIn * 1000;
-    await this.deps.secrets.save(this.secrets);
+    await this.persist();
     this.userId = info.userId;
     this.login = info.login;
     this.state = 'ok';
@@ -166,7 +173,9 @@ export class TwitchAuth {
   }
 
   async accessToken(): Promise<string> {
-    if (this.state === 'ok' && this.expiresAtMs - this.now().getTime() < REFRESH_MARGIN_S * 1000) {
+    if (this.state === 'error' && this.secrets?.accessToken) {
+      await this.validateAndRefresh();
+    } else if (this.state === 'ok' && this.expiresAtMs - this.now().getTime() < REFRESH_MARGIN_S * 1000) {
       await this.refresh();
     }
     const token = this.secrets?.accessToken;
@@ -185,7 +194,11 @@ export class TwitchAuth {
     const set = this.deps.setInterval ?? setInterval;
     const clear = this.deps.clearInterval ?? clearInterval;
     const timer = set(() => {
-      if (this.state === 'ok') void this.validateAndRefresh();
+      if (this.state === 'ok' || this.state === 'error') {
+        this.validateAndRefresh().catch((e) => {
+          this.deps.log.error('Twitch hourly validation failed', { error: errName(e) });
+        });
+      }
     }, VALIDATE_EVERY_MS);
     timer.unref?.();
     return () => clear(timer);
@@ -215,16 +228,28 @@ export class TwitchAuth {
     if (!tokens) {
       const { accessToken: _a, refreshToken: _r, ...rest } = s;
       this.secrets = rest;
-      await this.deps.secrets.save(this.secrets).catch(() => {});
+      await this.deps.secrets.save(this.secrets).catch((e) => {
+        this.deps.log.warn('Twitch secrets could not be saved', { error: errName(e) });
+      });
       this.markNeedsLogin('refresh token rejected');
       return false;
     }
     this.secrets = { ...s, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
     this.expiresAtMs = this.now().getTime() + tokens.expiresIn * 1000;
-    await this.deps.secrets.save(this.secrets);
+    await this.persist();
     this.state = 'ok';
     this.deps.log.info('Twitch token refreshed');
     return true;
+  }
+
+  /** A failed save keeps the new tokens in memory; it must not break a working session. */
+  private async persist(): Promise<void> {
+    if (!this.secrets) return;
+    try {
+      await this.deps.secrets.save(this.secrets);
+    } catch (e) {
+      this.deps.log.warn('Twitch secrets could not be saved; tokens are kept in memory only', { error: errName(e) });
+    }
   }
 
   private markNeedsLogin(why: string): void {
@@ -275,8 +300,9 @@ export class TwitchAuth {
       body: body.toString(),
     });
     if (!res.ok) {
-      this.deps.log.warn('Twitch token request rejected', { status: res.status });
-      return null;
+      this.deps.log.warn('Twitch token request failed', { status: res.status });
+      if (res.status === 400 || res.status === 401) return null;
+      throw new TransientError(res.status);
     }
     const j = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
     if (!j.access_token || !j.refresh_token) return null;
@@ -289,8 +315,9 @@ export class TwitchAuth {
       headers: { authorization: `OAuth ${token}` },
     });
     if (!res.ok) {
-      if (res.status !== 401) this.deps.log.warn('Twitch validate rejected', { status: res.status });
-      return null;
+      if (res.status === 401) return null;
+      this.deps.log.warn('Twitch validate failed', { status: res.status });
+      throw new TransientError(res.status);
     }
     const j = (await res.json()) as { login?: string; user_id?: string; scopes?: string[]; expires_in?: number };
     if (!j.login || !j.user_id) return null;
