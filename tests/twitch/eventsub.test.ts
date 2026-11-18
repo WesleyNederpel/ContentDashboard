@@ -1,0 +1,338 @@
+import { test, mock, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { loadConfig } from '../../src/config.ts';
+import type { Logger } from '../../src/log.ts';
+import type { Ingest } from '../../src/domain/ingest.ts';
+import type { NormalizedEvent } from '../../src/domain/types.ts';
+import type { AppStatus } from '../../src/status.ts';
+import type { AuthState, TwitchAuth } from '../../src/twitch/auth.ts';
+import { EventSubClient, SUBSCRIPTIONS, type SocketLike } from '../../src/twitch/eventsub.ts';
+
+const HELIX = 'https://helix.test/helix';
+const ES_URL = 'wss://es.test/ws';
+const BROADCASTER = '1001';
+const SECRET_TOKEN = 'access-token-ABC';
+
+afterEach(() => mock.timers.reset());
+
+const fixture = (name: string) =>
+  JSON.parse(readFileSync(new URL(`../fixtures/eventsub/${name}.json`, import.meta.url), 'utf8'));
+
+class FakeSocket implements SocketLike {
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
+  }
+  close(): void {
+    this.closed = true;
+  }
+  emit(msg: unknown): void {
+    this.onmessage?.({ data: typeof msg === 'string' ? msg : JSON.stringify(msg) });
+  }
+  drop(): void {
+    this.onclose?.();
+  }
+}
+
+function welcome(sessionId: string, keepalive = 10) {
+  return {
+    metadata: { message_id: 'w-' + sessionId, message_type: 'session_welcome', message_timestamp: '2026-11-18T20:00:00Z' },
+    payload: { session: { id: sessionId, status: 'connected', keepalive_timeout_seconds: keepalive } },
+  };
+}
+const keepaliveMsg = {
+  metadata: { message_id: 'k', message_type: 'session_keepalive', message_timestamp: '2026-11-18T20:00:00Z' },
+  payload: {},
+};
+
+interface FetchCall {
+  url: string;
+  headers: Headers;
+  body: any;
+}
+
+function setup(opts: { authState?: AuthState; fetchStatuses?: number[]; refreshResult?: boolean } = {}) {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const sockets: FakeSocket[] = [];
+  const calls: FetchCall[] = [];
+  const lines: string[] = [];
+  const handled: NormalizedEvent[] = [];
+  const statuses = [...(opts.fetchStatuses ?? [])];
+  let refreshes = 0;
+  const push = (m: string, meta?: Record<string, unknown>) => lines.push(`${m} ${JSON.stringify(meta ?? {})}`);
+  const log: Logger = { info: push, warn: push, error: push };
+  const auth = {
+    state: opts.authState ?? 'ok',
+    userId: BROADCASTER,
+    login: 'testkanaal',
+    clientId: 'client-id-123',
+    async accessToken() {
+      return SECRET_TOKEN;
+    },
+    async refresh() {
+      refreshes++;
+      const ok = opts.refreshResult ?? true;
+      if (!ok) auth.state = 'needs_login';
+      return ok;
+    },
+  };
+  const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0 };
+  const ingest = { handle: (e: NormalizedEvent) => void handled.push(e) } as unknown as Ingest;
+  const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+    return new Response(null, { status: statuses.shift() ?? 202 });
+  }) as typeof fetch;
+  const client = new EventSubClient({
+    auth: auth as unknown as TwitchAuth,
+    ingest,
+    status,
+    log,
+    config: { ...loadConfig({ STREAM_CREDITS_DATA_DIR: 'x' }), helixUrl: HELIX, eventsubUrl: ES_URL },
+    connect: (url) => {
+      const s = new FakeSocket(url);
+      sockets.push(s);
+      return s;
+    },
+    fetch: fakeFetch,
+    now: () => new Date('2026-11-18T20:00:01Z'),
+  });
+  return { client, sockets, calls, lines, handled, status, auth, refreshes: () => refreshes };
+}
+
+const flush = () => new Promise<void>((r) => setImmediate(r));
+
+test('on session_welcome creates all 7 subscriptions', async () => {
+  const t = setup();
+  t.client.start();
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.sockets[0]!.url, ES_URL);
+  assert.equal(t.status.twitch, 'connecting');
+  t.sockets[0]!.emit(welcome('SESS1'));
+  await flush();
+  assert.equal(t.calls.length, 7);
+  assert.equal(SUBSCRIPTIONS.length, 7);
+  for (const [i, sub] of SUBSCRIPTIONS.entries()) {
+    const c = t.calls[i]!;
+    assert.equal(c.url, `${HELIX}/eventsub/subscriptions`);
+    assert.equal(c.headers.get('authorization'), `Bearer ${SECRET_TOKEN}`);
+    assert.equal(c.headers.get('client-id'), 'client-id-123');
+    assert.deepEqual(c.body, {
+      type: sub.type,
+      version: '1',
+      condition: sub.condition(BROADCASTER),
+      transport: { method: 'websocket', session_id: 'SESS1' },
+    });
+  }
+  assert.deepEqual(
+    t.calls.map((c) => c.body.type),
+    [
+      'channel.chat.message',
+      'channel.subscribe',
+      'channel.subscription.message',
+      'channel.subscription.gift',
+      'channel.cheer',
+      'stream.online',
+      'stream.offline',
+    ],
+  );
+  assert.deepEqual(t.calls[0]!.body.condition, { broadcaster_user_id: BROADCASTER, user_id: BROADCASTER });
+  assert.deepEqual(t.calls[6]!.body.condition, { broadcaster_user_id: BROADCASTER });
+  assert.equal(t.status.twitch, 'connected');
+  assert.equal(t.status.twitchLogin, 'testkanaal');
+});
+
+test('notification goes through normalize to ingest', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  const msg = fixture('channel.cheer');
+  t.sockets[0]!.emit(msg);
+  assert.equal(t.handled.length, 1);
+  const e = t.handled[0]!;
+  assert.equal(e.kind, 'paid');
+  if (e.kind === 'paid') {
+    assert.equal(e.type, 'cheer');
+    assert.equal(e.amount, 100);
+    assert.equal(e.externalId, msg.metadata.message_id);
+  }
+});
+
+test('unknown or malformed notification is logged once per type and never throws', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  const bad = (type: string) => ({
+    metadata: {
+      message_id: 'm-' + Math.random(),
+      message_type: 'notification',
+      message_timestamp: '2026-11-18T20:00:00Z',
+      subscription_type: type,
+    },
+    payload: { event: { bits: 'many', message: 'SECRET CHAT TEXT' } },
+  });
+  t.sockets[0]!.emit(bad('channel.cheer'));
+  t.sockets[0]!.emit(bad('channel.cheer'));
+  t.sockets[0]!.emit(bad('channel.unknown'));
+  t.sockets[0]!.emit('not json {{{');
+  t.sockets[0]!.emit({ metadata: null, payload: 5 });
+  t.sockets[0]!.emit({ metadata: { message_type: 'notification' } });
+  assert.equal(t.handled.length, 0);
+  const ignored = t.lines.filter((l) => l.includes('ignored'));
+  assert.equal(ignored.filter((l) => l.includes('channel.cheer')).length, 1);
+  assert.equal(ignored.filter((l) => l.includes('channel.unknown')).length, 1);
+  assert.ok(!t.lines.some((l) => l.includes('SECRET CHAT TEXT') || l.includes('many')));
+});
+
+test('no message within keepalive_timeout_seconds → reconnect and resubscribe', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S1', 10));
+  await flush();
+  assert.equal(t.calls.length, 7);
+  mock.timers.tick(11_999);
+  t.sockets[0]!.emit(keepaliveMsg); // resets the timer
+  mock.timers.tick(11_999);
+  assert.equal(t.sockets.length, 1);
+  mock.timers.tick(1); // 12 s without a message
+  assert.equal(t.sockets[0]!.closed, true);
+  assert.equal(t.status.twitch, 'connecting');
+  assert.equal(t.sockets.length, 1);
+  mock.timers.tick(1000); // first backoff step
+  assert.equal(t.sockets.length, 2);
+  t.sockets[1]!.emit(welcome('S2', 10));
+  await flush();
+  assert.equal(t.calls.length, 14);
+  assert.equal(t.calls[7]!.body.transport.session_id, 'S2');
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('session_reconnect opens reconnect_url, closes the old socket after the new welcome, and does not resubscribe', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S1'));
+  await flush();
+  t.sockets[0]!.emit({
+    metadata: { message_id: 'r', message_type: 'session_reconnect', message_timestamp: '2026-11-18T20:00:00Z' },
+    payload: { session: { id: 'S1', status: 'reconnecting', reconnect_url: 'wss://es.test/ws?reconnect=1' } },
+  });
+  assert.equal(t.sockets.length, 2);
+  assert.equal(t.sockets[1]!.url, 'wss://es.test/ws?reconnect=1');
+  assert.equal(t.sockets[0]!.closed, false);
+  t.sockets[1]!.emit(welcome('S1'));
+  await flush();
+  assert.equal(t.sockets[0]!.closed, true);
+  assert.equal(t.calls.length, 7);
+  assert.equal(t.status.twitch, 'connected');
+  // the new socket is now the live one
+  t.sockets[1]!.emit(fixture('channel.cheer'));
+  assert.equal(t.handled.length, 1);
+  // the old socket closing must not trigger another reconnect
+  t.sockets[0]!.drop();
+  mock.timers.tick(5000);
+  assert.equal(t.sockets.length, 2);
+});
+
+test('socket close → reconnect with backoff 1, 2, 4 … capped at 30 s, back to 1 s after a successful welcome', async () => {
+  const t = setup();
+  t.client.start();
+  let n = 1;
+  for (const wait of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+    t.sockets[n - 1]!.drop();
+    mock.timers.tick(wait - 1);
+    assert.equal(t.sockets.length, n, `no reconnect before ${wait} ms`);
+    mock.timers.tick(1);
+    assert.equal(t.sockets.length, n + 1, `reconnect after ${wait} ms`);
+    n++;
+  }
+  t.sockets[n - 1]!.emit(welcome('OK'));
+  await flush();
+  assert.equal(t.status.twitch, 'connected');
+  t.sockets[n - 1]!.drop();
+  mock.timers.tick(999);
+  assert.equal(t.sockets.length, n);
+  mock.timers.tick(1);
+  assert.equal(t.sockets.length, n + 1);
+});
+
+test('401 from Helix → auth.refresh() then retry once', async () => {
+  const t = setup({ fetchStatuses: [401] });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.refreshes(), 1);
+  assert.equal(t.calls.length, 8); // first sub twice, then 6 more
+  assert.equal(t.status.twitch, 'connected');
+});
+
+test('second 401 → needs_login and no retry loop', async () => {
+  const t = setup({ fetchStatuses: [401, 401] });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.refreshes(), 1);
+  assert.equal(t.status.twitch, 'needs_login');
+  assert.equal(t.sockets[0]!.closed, true);
+  mock.timers.tick(120_000);
+  await flush();
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.calls.length, 2);
+});
+
+test('refresh failure → status follows auth state and does not loop', async () => {
+  const t = setup({ fetchStatuses: [401], refreshResult: false });
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  assert.equal(t.status.twitch, 'needs_login');
+  mock.timers.tick(120_000);
+  assert.equal(t.sockets.length, 1);
+});
+
+test('revocation is logged with subscription type and status', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  t.sockets[0]!.emit({
+    metadata: {
+      message_id: 'v',
+      message_type: 'revocation',
+      message_timestamp: '2026-11-18T20:00:00Z',
+      subscription_type: 'channel.cheer',
+    },
+    payload: { subscription: { type: 'channel.cheer', status: 'authorization_revoked', condition: { broadcaster_user_id: '1001' } } },
+  });
+  const line = t.lines.find((l) => l.includes('revoked'));
+  assert.ok(line);
+  assert.ok(line.includes('channel.cheer') && line.includes('authorization_revoked'));
+  assert.ok(!line.includes(SECRET_TOKEN));
+});
+
+test('not_configured or needs_login → does not connect', () => {
+  for (const state of ['not_configured', 'needs_login', 'error'] as const) {
+    const t = setup({ authState: state });
+    t.client.start();
+    assert.equal(t.sockets.length, 0);
+    assert.equal(t.status.twitch, state);
+    mock.timers.reset();
+  }
+});
+
+test('stop closes the socket and prevents reconnects', async () => {
+  const t = setup();
+  t.client.start();
+  t.sockets[0]!.emit(welcome('S'));
+  await flush();
+  t.client.stop();
+  assert.equal(t.sockets[0]!.closed, true);
+  mock.timers.tick(120_000);
+  assert.equal(t.sockets.length, 1);
+});

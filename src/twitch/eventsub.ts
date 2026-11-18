@@ -1,0 +1,383 @@
+import type { Config } from '../config.ts';
+import type { Ingest } from '../domain/ingest.ts';
+import type { Logger } from '../log.ts';
+import type { AppStatus } from '../status.ts';
+import type { TwitchAuth } from './auth.ts';
+import { normalize } from './normalize.ts';
+
+type Condition = (broadcasterId: string) => Record<string, string>;
+const broadcaster: Condition = (id) => ({ broadcaster_user_id: id });
+
+export const SUBSCRIPTIONS: ReadonlyArray<{ type: string; version: '1'; condition: Condition }> = [
+  { type: 'channel.chat.message', version: '1', condition: (id) => ({ broadcaster_user_id: id, user_id: id }) },
+  { type: 'channel.subscribe', version: '1', condition: broadcaster },
+  { type: 'channel.subscription.message', version: '1', condition: broadcaster },
+  { type: 'channel.subscription.gift', version: '1', condition: broadcaster },
+  { type: 'channel.cheer', version: '1', condition: broadcaster },
+  { type: 'stream.online', version: '1', condition: broadcaster },
+  { type: 'stream.offline', version: '1', condition: broadcaster },
+];
+
+export interface SocketLike {
+  onmessage: ((ev: { data: string }) => void) | null;
+  onclose: (() => void) | null;
+  onerror: (() => void) | null;
+  close(): void;
+}
+
+export interface EventSubDeps {
+  auth: TwitchAuth;
+  ingest: Ingest;
+  status: AppStatus;
+  log: Logger;
+  config: Config;
+  connect?: (url: string) => SocketLike;
+  fetch?: typeof fetch;
+  now?: () => Date;
+  setTimer?: typeof setTimeout;
+  clearTimer?: typeof clearTimeout;
+}
+
+type Timer = ReturnType<typeof setTimeout>;
+/** auth: no usable token (refresh failed or unavailable); rejected: 401 again after a refresh. */
+type SubResult = 'ok' | 'auth' | 'rejected' | 'failed';
+
+const INITIAL_BACKOFF_MS = 1000;
+const MAX_BACKOFF_MS = 30_000;
+const KEEPALIVE_MARGIN_MS = 2000;
+// Twitch sends session_welcome right after connecting; no welcome in this time means a dead connection.
+const WELCOME_TIMEOUT_MS = 15_000;
+const DEFAULT_KEEPALIVE_S = 10;
+const MAX_WARNED = 50;
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Remote strings reach the log only in this restricted form, never free-form. */
+function safeLabel(v: unknown): string {
+  return typeof v === 'string' && /^[a-z0-9._]{1,64}$/.test(v) ? v : 'invalid';
+}
+
+function errName(e: unknown): string {
+  return e instanceof Error ? e.name : 'Error';
+}
+
+export class EventSubClient {
+  readonly #auth: TwitchAuth;
+  readonly #ingest: Ingest;
+  readonly #status: AppStatus;
+  readonly #log: Logger;
+  readonly #config: Config;
+  readonly #connect: (url: string) => SocketLike;
+  readonly #fetch: typeof fetch;
+  readonly #now: () => Date;
+  readonly #setTimer: typeof setTimeout;
+  readonly #clearTimer: typeof clearTimeout;
+
+  #running = false;
+  #current: SocketLike | null = null;
+  #pending: SocketLike | null = null;
+  #watchdog: Timer | null = null;
+  #retry: Timer | null = null;
+  #watchdogMs = WELCOME_TIMEOUT_MS;
+  #backoffMs = INITIAL_BACKOFF_MS;
+  readonly #warned = new Set<string>();
+
+  constructor(deps: EventSubDeps) {
+    this.#auth = deps.auth;
+    this.#ingest = deps.ingest;
+    this.#status = deps.status;
+    this.#log = deps.log;
+    this.#config = deps.config;
+    this.#connect = deps.connect ?? ((url) => new WebSocket(url) as unknown as SocketLike);
+    this.#fetch = deps.fetch ?? fetch;
+    this.#now = deps.now ?? (() => new Date());
+    this.#setTimer = deps.setTimer ?? setTimeout;
+    this.#clearTimer = deps.clearTimer ?? clearTimeout;
+  }
+
+  /** Connects when Twitch is usable; otherwise only reflects the auth state in the status. Safe to call again. */
+  start(): void {
+    const state = this.#auth.state;
+    this.#status.twitchLogin = this.#auth.login;
+    if (state !== 'ok') {
+      this.#halt(state);
+      return;
+    }
+    if (this.#running) return;
+    this.#running = true;
+    this.#backoffMs = INITIAL_BACKOFF_MS;
+    this.#status.twitch = 'connecting';
+    this.#open();
+  }
+
+  stop(): void {
+    this.#running = false;
+    this.#teardown();
+  }
+
+  #halt(status: AppStatus['twitch']): void {
+    this.#running = false;
+    this.#teardown();
+    this.#status.twitch = status;
+  }
+
+  #teardown(): void {
+    this.#clearWatchdog();
+    if (this.#retry) this.#clearTimer(this.#retry);
+    this.#retry = null;
+    this.#discard(this.#current);
+    this.#discard(this.#pending);
+    this.#current = null;
+    this.#pending = null;
+  }
+
+  #discard(sock: SocketLike | null): void {
+    if (!sock) return;
+    sock.onmessage = null;
+    sock.onclose = null;
+    sock.onerror = null;
+    try {
+      sock.close();
+    } catch {
+      // already closed
+    }
+  }
+
+  #attach(sock: SocketLike): void {
+    sock.onmessage = (ev) => this.#onMessage(sock, ev.data);
+    sock.onclose = () => this.#onClose(sock);
+    sock.onerror = () => this.#log.warn('EventSub socket error');
+  }
+
+  #open(): void {
+    let sock: SocketLike;
+    try {
+      sock = this.#connect(this.#config.eventsubUrl);
+    } catch (e) {
+      this.#log.error('EventSub connect failed', { error: errName(e) });
+      this.#scheduleReconnect();
+      return;
+    }
+    this.#current = sock;
+    this.#attach(sock);
+    this.#armWatchdog(WELCOME_TIMEOUT_MS);
+  }
+
+  #armWatchdog(ms: number): void {
+    this.#clearWatchdog();
+    this.#watchdogMs = ms;
+    this.#watchdog = this.#setTimer(() => {
+      this.#watchdog = null;
+      this.#log.warn('EventSub connection timed out without messages; reconnecting');
+      this.#scheduleReconnect();
+    }, ms);
+  }
+
+  #clearWatchdog(): void {
+    if (this.#watchdog) this.#clearTimer(this.#watchdog);
+    this.#watchdog = null;
+  }
+
+  #scheduleReconnect(status: AppStatus['twitch'] = 'connecting'): void {
+    if (!this.#running) return;
+    this.#teardown();
+    this.#status.twitch = status;
+    const delay = this.#backoffMs;
+    this.#backoffMs = Math.min(this.#backoffMs * 2, MAX_BACKOFF_MS);
+    this.#retry = this.#setTimer(() => {
+      this.#retry = null;
+      if (!this.#running) return;
+      if (this.#auth.state !== 'ok' && this.#auth.state !== 'error') {
+        this.#halt(this.#auth.state);
+        return;
+      }
+      this.#status.twitch = 'connecting';
+      this.#open();
+    }, delay);
+  }
+
+  #onClose(sock: SocketLike): void {
+    if (sock === this.#pending) {
+      this.#pending = null;
+      this.#log.warn('EventSub reconnect socket closed before it was ready');
+      return;
+    }
+    if (sock !== this.#current) return;
+    this.#log.warn('EventSub connection closed; reconnecting');
+    this.#scheduleReconnect();
+  }
+
+  #onMessage(sock: SocketLike, data: unknown): void {
+    if (sock !== this.#current && sock !== this.#pending) return;
+    let msg: unknown;
+    try {
+      msg = JSON.parse(String(data));
+    } catch {
+      this.#warnOnce('malformed', 'EventSub message ignored (not valid JSON)');
+      return;
+    }
+    if (!isObj(msg) || !isObj(msg.metadata)) {
+      this.#warnOnce('malformed', 'EventSub message ignored (unexpected shape)');
+      return;
+    }
+    const meta = msg.metadata;
+    if (sock === this.#current && this.#watchdog) this.#armWatchdog(this.#watchdogMs);
+    const payload = isObj(msg.payload) ? msg.payload : {};
+    try {
+      switch (meta.message_type) {
+        case 'session_welcome':
+          this.#onWelcome(sock, payload);
+          break;
+        case 'session_keepalive':
+          break;
+        case 'notification':
+          this.#onNotification(meta, payload);
+          break;
+        case 'session_reconnect':
+          if (sock === this.#current) this.#onReconnect(payload);
+          break;
+        case 'revocation': {
+          const sub = isObj(payload.subscription) ? payload.subscription : {};
+          this.#log.warn('EventSub subscription revoked', { type: safeLabel(sub.type), status: safeLabel(sub.status) });
+          break;
+        }
+        default: {
+          const t = safeLabel(meta.message_type);
+          this.#warnOnce('msg:' + t, 'EventSub message type ignored', { type: t });
+        }
+      }
+    } catch (e) {
+      this.#log.error('EventSub message handling failed', { error: errName(e) });
+    }
+  }
+
+  #warnOnce(key: string, msg: string, meta?: Record<string, unknown>): void {
+    if (this.#warned.has(key) || this.#warned.size >= MAX_WARNED) return;
+    this.#warned.add(key);
+    this.#log.warn(msg, meta);
+  }
+
+  #onWelcome(sock: SocketLike, payload: Record<string, unknown>): void {
+    const session = isObj(payload.session) ? payload.session : {};
+    const sessionId = session.id;
+    if (typeof sessionId !== 'string' || sessionId === '') {
+      this.#warnOnce('welcome', 'EventSub welcome ignored (no session id)');
+      return;
+    }
+    const kt = typeof session.keepalive_timeout_seconds === 'number' ? session.keepalive_timeout_seconds : DEFAULT_KEEPALIVE_S;
+    const timeoutMs = kt * 1000 + KEEPALIVE_MARGIN_MS;
+
+    if (sock === this.#pending) {
+      // The session and its subscriptions move along; only the old socket goes.
+      const old = this.#current;
+      this.#current = sock;
+      this.#pending = null;
+      this.#discard(old);
+      this.#armWatchdog(timeoutMs);
+      this.#backoffMs = INITIAL_BACKOFF_MS;
+      this.#log.info('EventSub moved to the new connection');
+      return;
+    }
+    this.#armWatchdog(timeoutMs);
+    void this.#subscribeAll(sock, sessionId);
+  }
+
+  #onReconnect(payload: Record<string, unknown>): void {
+    const session = isObj(payload.session) ? payload.session : {};
+    const url = session.reconnect_url;
+    if (typeof url !== 'string' || url === '') {
+      this.#warnOnce('reconnect', 'EventSub reconnect ignored (no URL)');
+      return;
+    }
+    if (this.#pending) return;
+    try {
+      const sock = this.#connect(url);
+      this.#pending = sock;
+      this.#attach(sock);
+    } catch (e) {
+      this.#log.error('EventSub reconnect failed', { error: errName(e) });
+    }
+  }
+
+  #onNotification(meta: Record<string, unknown>, payload: Record<string, unknown>): void {
+    const type = safeLabel(meta.subscription_type);
+    const broadcasterId = this.#auth.userId;
+    const messageId = meta.message_id;
+    const timestamp = typeof meta.message_timestamp === 'string' ? new Date(meta.message_timestamp) : null;
+    const event =
+      broadcasterId && typeof messageId === 'string' && timestamp && type !== 'invalid'
+        ? normalize(type, payload.event, { messageId, timestamp }, broadcasterId)
+        : null;
+    if (!event) {
+      this.#warnOnce('ignored:' + type, 'EventSub notification ignored (unknown type or unexpected payload)', { type });
+      return;
+    }
+    try {
+      this.#ingest.handle(event, this.#now());
+    } catch (e) {
+      this.#log.error('Ingest failed for an EventSub notification', { type, error: errName(e) });
+    }
+  }
+
+  async #subscribeAll(sock: SocketLike, sessionId: string): Promise<void> {
+    for (const sub of SUBSCRIPTIONS) {
+      const result = await this.#createSubscription(sub, sessionId);
+      if (this.#current !== sock || !this.#running) return;
+      if (result === 'ok') continue;
+      if (result === 'rejected') {
+        this.#log.error('Twitch rejected the token twice; open /auth/twitch to log in again');
+        this.#halt('needs_login');
+      } else if (this.#auth.state === 'needs_login' || this.#auth.state === 'not_configured') {
+        this.#halt(this.#auth.state);
+      } else {
+        this.#scheduleReconnect('error');
+      }
+      return;
+    }
+    this.#backoffMs = INITIAL_BACKOFF_MS;
+    this.#status.twitchLogin = this.#auth.login;
+    this.#status.twitch = 'connected';
+    this.#log.info('EventSub connected', { subscriptions: SUBSCRIPTIONS.length });
+  }
+
+  async #createSubscription(sub: (typeof SUBSCRIPTIONS)[number], sessionId: string): Promise<SubResult> {
+    const broadcasterId = this.#auth.userId;
+    const clientId = this.#auth.clientId;
+    if (!broadcasterId || !clientId) return 'auth';
+    const body = JSON.stringify({
+      type: sub.type,
+      version: sub.version,
+      condition: sub.condition(broadcasterId),
+      transport: { method: 'websocket', session_id: sessionId },
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let token: string;
+      try {
+        token = await this.#auth.accessToken();
+      } catch {
+        return 'auth';
+      }
+      let res: Response;
+      try {
+        res = await this.#fetch(`${this.#config.helixUrl}/eventsub/subscriptions`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'client-id': clientId, 'content-type': 'application/json' },
+          body,
+        });
+      } catch (e) {
+        this.#log.warn('EventSub subscription request failed: network error', { type: sub.type, error: errName(e) });
+        return 'failed';
+      }
+      if (res.status === 401) {
+        if (attempt === 0 && (await this.#auth.refresh())) continue;
+        return attempt === 0 ? 'auth' : 'rejected';
+      }
+      if (res.ok) return 'ok';
+      this.#log.warn('EventSub subscription was not accepted', { type: sub.type, status: res.status });
+      return 'failed';
+    }
+    return 'rejected';
+  }
+}

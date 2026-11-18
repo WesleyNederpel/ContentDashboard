@@ -1,0 +1,269 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { request, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WebSocket } from 'ws';
+import { loadConfig } from '../../src/config.ts';
+import { Store } from '../../src/db/store.ts';
+import type { Logger } from '../../src/log.ts';
+import { createApp } from '../../src/server/app.ts';
+import type { AppStatus } from '../../src/status.ts';
+import { AuthError, type TwitchAuth } from '../../src/twitch/auth.ts';
+
+const NOW = new Date('2026-11-18T21:00:00.000Z');
+const CLIENT_ID = 'client-id-SECRET';
+const ACCESS = 'access-token-SECRET';
+
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function setup(authOver: Partial<Record<string, unknown>> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'app-test-'));
+  const webRoot = join(dir, 'web');
+  mkdirSync(webRoot);
+  writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Overlay</title>');
+  writeFileSync(join(dir, 'secret.txt'), 'buiten webRoot');
+  const dbPath = join(dir, 'credits.db');
+  const store = Store.open(dbPath);
+  const lines: string[] = [];
+  const push = (m: string, meta?: Record<string, unknown>) => lines.push(`${m} ${JSON.stringify(meta ?? {})}`);
+  const log: Logger = { info: push, warn: push, error: push };
+  const status: AppStatus = { twitch: 'connected', twitchLogin: 'wesleynederpel', overlayClients: 0 };
+  let logins = 0;
+  const auth = {
+    state: 'ok',
+    login: 'wesleynederpel',
+    userId: '1001',
+    clientId: CLIENT_ID,
+    accessToken: async () => ACCESS,
+    loginUrl: () => 'https://id.test/oauth2/authorize?client_id=x&state=abc',
+    handleCallback: async (p: URLSearchParams) =>
+      p.get('code') === 'good' ? { ok: true, login: 'wesleynederpel' } : { ok: false, reason: 'Twitch weigerde <b>de</b> inlogpoging.' },
+    ...authOver,
+  };
+  const config = { ...loadConfig({ STREAM_CREDITS_DATA_DIR: dir }), webRoot };
+  const server: Server = createApp({
+    store,
+    auth: auth as unknown as TwitchAuth,
+    status,
+    config,
+    log,
+    now: () => NOW,
+    onTwitchLogin: () => void logins++,
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as AddressInfo).port;
+  cleanups.push(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { store, status, port, dbPath, lines, logins: () => logins };
+}
+
+interface Res {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+function get(port: number, path: string, headers: Record<string, string> = {}, method = 'GET'): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () =>
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }),
+      );
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const waitFor = async (cond: () => boolean) => {
+  for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(cond(), 'condition not met in time');
+};
+
+test('GET /api/credits returns a payload and saves a snapshot', async () => {
+  const t = await setup();
+  const sid = t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  t.store.incrementChat(sid, { id: '2002', login: 'kijker', name: 'Kijker' }, new Date('2026-11-18T20:05:00Z'));
+  const res = await get(t.port, '/api/credits');
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers['content-type']), /application\/json/);
+  const payload = JSON.parse(res.body);
+  assert.equal(payload.sessionId, sid);
+  assert.equal(payload.generatedAt, NOW.toISOString());
+  const chatters = payload.sections.find((s: { key: string }) => s.key === 'chatters');
+  assert.equal(chatters.rows[0].name, 'Kijker');
+  const db = new DatabaseSync(t.dbPath, { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT session_id, json FROM snapshots').all() as Array<{ session_id: number; json: string }>;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.session_id, sid);
+    assert.deepEqual(JSON.parse(rows[0]!.json), payload);
+  } finally {
+    db.close();
+  }
+});
+
+test('GET /api/credits without a session returns an empty payload and saves no snapshot', async () => {
+  const t = await setup();
+  const res = await get(t.port, '/api/credits');
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.body).sessionId, null);
+  const db = new DatabaseSync(t.dbPath, { readOnly: true });
+  try {
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM snapshots').get() as { n: number }).n, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('GET /api/status returns AppStatus plus session summary', async () => {
+  const t = await setup();
+  let res = await get(t.port, '/api/status');
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    twitch: 'connected',
+    twitchLogin: 'wesleynederpel',
+    overlayClients: 0,
+    session: null,
+  });
+
+  const sid = t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  const a = { id: '1', login: 'a', name: 'A' };
+  const b = { id: '2', login: 'b', name: 'B' };
+  t.store.incrementChat(sid, a, new Date('2026-11-18T20:01:00Z'));
+  t.store.incrementChat(sid, a, new Date('2026-11-18T20:02:00Z'));
+  t.store.incrementChat(sid, b, new Date('2026-11-18T20:03:00Z'));
+  const ev = (externalId: string, type: 'sub' | 'resub' | 'giftsub' | 'cheer', amount: number) =>
+    t.store.insertEvent({
+      sessionId: sid,
+      source: 'twitch',
+      externalId,
+      type,
+      user: a,
+      amount,
+      currency: null,
+      occurredAt: new Date('2026-11-18T20:10:00Z'),
+      raw: {},
+    });
+  ev('e1', 'sub', 1);
+  ev('e2', 'resub', 7);
+  ev('e3', 'giftsub', 5);
+  ev('e4', 'giftsub', 2);
+  ev('e5', 'cheer', 100);
+  ev('e6', 'cheer', 50);
+  res = await get(t.port, '/api/status');
+  const body = JSON.parse(res.body);
+  assert.deepEqual(body.session, {
+    id: sid,
+    startedAt: '2026-11-18T20:00:00.000Z',
+    chatters: 2,
+    subs: 2,
+    giftsubs: 7,
+    bits: 150,
+  });
+  assert.ok(!res.body.includes(CLIENT_ID) && !res.body.includes(ACCESS));
+});
+
+test('GET /auth/twitch redirects (302) to auth.loginUrl()', async () => {
+  const t = await setup();
+  const res = await get(t.port, '/auth/twitch');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, 'https://id.test/oauth2/authorize?client_id=x&state=abc');
+  const broken = await setup({
+    loginUrl: () => {
+      throw new AuthError('Twitch is not configured');
+    },
+  });
+  const res2 = await get(broken.port, '/auth/twitch');
+  assert.equal(res2.status, 400);
+  assert.match(res2.body, /setup:twitch/);
+});
+
+test('GET /auth/twitch/callback shows a Dutch page and starts EventSub on success', async () => {
+  const t = await setup();
+  const ok = await get(t.port, '/auth/twitch/callback?code=good&state=s');
+  assert.equal(ok.status, 200);
+  assert.match(String(ok.headers['content-type']), /text\/html/);
+  assert.match(ok.body, /Twitch gekoppeld als wesleynederpel/);
+  assert.equal(t.logins(), 1);
+
+  const bad = await get(t.port, '/auth/twitch/callback?code=nope&state=s');
+  assert.equal(bad.status, 400);
+  assert.match(bad.body, /Twitch weigerde &lt;b&gt;de&lt;\/b&gt; inlogpoging\./);
+  assert.ok(!bad.body.includes('<b>de</b>'));
+  assert.equal(t.logins(), 1);
+});
+
+test('rejects a foreign Origin with 403', async () => {
+  const t = await setup();
+  assert.equal((await get(t.port, '/api/status', { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await get(t.port, '/api/credits', { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await get(t.port, '/api/status')).status, 200);
+  assert.equal((await get(t.port, '/api/status', { Origin: 'http://127.0.0.1:4790' })).status, 200);
+  assert.equal((await get(t.port, '/api/status', { Origin: 'http://localhost:4790' })).status, 200);
+});
+
+test('rejects a foreign Host header (DNS rebinding) with 403', async () => {
+  const t = await setup();
+  assert.equal((await get(t.port, '/api/status', { Host: 'evil.example' })).status, 403);
+  assert.equal((await get(t.port, '/api/status', { Host: `localhost:${t.port}` })).status, 200);
+});
+
+test('WebSocket /live counts overlay clients', async () => {
+  const t = await setup();
+  const ws = new WebSocket(`ws://127.0.0.1:${t.port}/live`);
+  await new Promise((r) => ws.once('open', r));
+  assert.equal(t.status.overlayClients, 0);
+  ws.send(JSON.stringify({ type: 'hello', role: 'overlay' }));
+  await waitFor(() => t.status.overlayClients === 1);
+  ws.send(JSON.stringify({ type: 'hello', role: 'overlay' })); // a repeated hello counts once
+  ws.close();
+  await waitFor(() => t.status.overlayClients === 0);
+});
+
+test('WebSocket /live rejects a foreign Origin and ignores garbage', async () => {
+  const t = await setup();
+  const evil = new WebSocket(`ws://127.0.0.1:${t.port}/live`, { origin: 'https://evil.example' });
+  const err = await new Promise<Error>((r) => evil.once('error', r));
+  assert.match(err.message, /403/);
+
+  const ws = new WebSocket(`ws://127.0.0.1:${t.port}/live`, { origin: 'http://localhost:4790' });
+  await new Promise((r) => ws.once('open', r));
+  ws.send('not json');
+  ws.send(JSON.stringify({ type: 'hello', role: 'other' }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'overlay' }));
+  await waitFor(() => t.status.overlayClients === 1);
+  ws.close();
+  await waitFor(() => t.status.overlayClients === 0);
+});
+
+test('GET /overlay serves index.html from webRoot; paths outside webRoot are 404', async () => {
+  const t = await setup();
+  const res = await get(t.port, '/overlay');
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers['content-type']), /text\/html/);
+  assert.match(res.body, /<title>Overlay<\/title>/);
+  assert.equal((await get(t.port, '/../')).status, 404);
+  assert.equal((await get(t.port, '/../secret.txt')).status, 404);
+  assert.equal((await get(t.port, '/%2e%2e/secret.txt')).status, 404);
+  assert.equal((await get(t.port, '/..%5Csecret.txt')).status, 404);
+  assert.equal((await get(t.port, '/nope.js')).status, 404);
+  assert.equal((await get(t.port, '/index.html')).status, 200);
+});
+
+test('non-GET methods are rejected', async () => {
+  const t = await setup();
+  assert.equal((await get(t.port, '/api/status', {}, 'POST')).status, 405);
+});
