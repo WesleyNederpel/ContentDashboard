@@ -157,12 +157,21 @@ export function createApp(deps: AppDeps): Server {
       case '/api/status':
         return sendJson(res, {
           // Auth changes after startup (refresh, hourly validation) must show up here too.
-          twitch: auth.state === 'ok' ? status.twitch : auth.state === 'error' ? 'error' : auth.state,
+          twitch: auth.starting || auth.state === 'ok' ? status.twitch : auth.state,
           twitchLogin: status.twitchLogin,
           overlayClients: status.overlayClients,
           session: sessionSummary(),
         });
       case '/auth/twitch': {
+        if (auth.starting) {
+          return send(
+            res,
+            503,
+            'text/html; charset=utf-8',
+            page('Even geduld', 'De app start nog op. Probeer het over een paar seconden opnieuw.'),
+            { 'retry-after': '5' },
+          );
+        }
         if (auth.secretsUnreadable) {
           return send(
             res,

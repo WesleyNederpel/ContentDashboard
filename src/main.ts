@@ -8,6 +8,7 @@ import type { AppStatus } from './status.ts';
 import { TwitchAuth } from './twitch/auth.ts';
 import { EventSubClient } from './twitch/eventsub.ts';
 import { SecretStore, dpapiProtector } from './twitch/secrets.ts';
+import { listen, startup } from './startup.ts';
 
 const config = loadConfig(process.env);
 const log = createLogger(config.logDir);
@@ -25,31 +26,23 @@ const store = Store.open(config.dbPath);
 const sessions = new SessionManager(store);
 const ingest = new Ingest(store, sessions);
 
+// Constructing auth reads nothing yet; secrets.bin is only touched by auth.init() after listen.
 const auth = new TwitchAuth({
   secrets: new SecretStore(config.secretsPath, dpapiProtector),
   fetch,
   log,
   oauthUrl: config.oauthUrl,
 });
-await auth.init();
 
-const status: AppStatus = {
-  twitch: auth.state === 'ok' ? 'connecting' : auth.state,
-  twitchLogin: auth.login,
-  overlayClients: 0,
-};
+// 'connecting' while auth.init runs; /api/status also checks auth.starting.
+const status: AppStatus = { twitch: 'connecting', twitchLogin: null, overlayClients: 0 };
 const eventsub = new EventSubClient({ auth, ingest, status, log, config });
 // An unreadable secrets.bin is retried by auth; once it loads, EventSub starts like after a login.
 auth.onRecovered = () => eventsub.start();
 
 const server = createApp({ store, auth, status, config, log, onTwitchLogin: () => eventsub.start() });
-server.on('error', (e) => crash('Server error', e));
-await new Promise<void>((resolve) => server.listen(config.port, config.host, resolve));
-log.info(`Server listening on http://${config.host}:${config.port}`, { twitch: status.twitch });
 
-// start() connects when auth is ok and otherwise only reflects the auth state in the status.
-eventsub.start();
-const stopValidation = auth.startHourlyValidation();
+let stopValidation: () => void = () => {};
 
 function shutdown(signal: string): void {
   log.info(`Received ${signal}; shutting down`);
@@ -69,3 +62,23 @@ if (process.send) {
     if (typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'shutdown') shutdown('supervisor shutdown');
   });
 }
+
+try {
+  stopValidation = await startup({
+    listen: async () => {
+      await listen(server, config.port, config.host);
+      server.on('error', (e) => crash('Server error', e));
+      log.info(`Server listening on http://${config.host}:${config.port}`);
+    },
+    initAuth: async () => {
+      await auth.init();
+    },
+    // start() connects when auth is ok and otherwise only reflects the auth state in the status.
+    startEventSub: () => eventsub.start(),
+    startValidation: () => auth.startHourlyValidation(),
+  });
+} catch (e) {
+  // In practice only listen fails here (code EADDRINUSE: another instance runs), before secrets.bin is read.
+  crash('Startup failed', e);
+}
+log.info('Startup complete', { twitch: status.twitch });

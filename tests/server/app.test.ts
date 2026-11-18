@@ -207,6 +207,24 @@ test('GET /auth/twitch with an unreadable secrets.bin says so in Dutch (not "nog
   assert.doesNotMatch(res.body, /nog niet ingesteld/);
 });
 
+test('while auth.init is still running, status says connecting and /auth/twitch asks to wait', async () => {
+  const t = await setup({
+    state: 'not_configured',
+    clientId: null,
+    starting: true,
+    loginUrl: () => {
+      throw new AuthError('Twitch is not configured');
+    },
+  });
+  t.status.twitch = 'connecting';
+  const status = JSON.parse((await get(t.port, '/api/status')).body);
+  assert.equal(status.twitch, 'connecting');
+  const res = await get(t.port, '/auth/twitch');
+  assert.equal(res.status, 503);
+  assert.match(res.body, /Even geduld/);
+  assert.doesNotMatch(res.body, /nog niet ingesteld/);
+});
+
 test('GET /auth/twitch/callback shows a Dutch page and starts EventSub on success', async () => {
   const t = await setup();
   const ok = await get(t.port, '/auth/twitch/callback?code=good&state=s');

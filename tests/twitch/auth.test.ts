@@ -476,3 +476,14 @@ test('unreadable secrets.bin: error state with one clear log line, retried every
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('starting is true until init has finished, on every path', async () => {
+  const h = harness([], null);
+  try {
+    assert.equal(h.auth.starting, true);
+    await h.auth.init();
+    assert.equal(h.auth.starting, false);
+  } finally {
+    h.cleanup();
+  }
+});

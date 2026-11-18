@@ -61,6 +61,8 @@ export class TwitchAuth {
   clientId: string | null = null;
   /** secrets.bin exists but cannot be decrypted or parsed; the load is retried every 5 minutes. */
   secretsUnreadable = false;
+  /** True until init() has finished; the state is not meaningful yet. */
+  starting = true;
   /** Called once when an unreadable secrets.bin could be loaded after all (the app starts EventSub here). */
   onRecovered: (() => void) | null = null;
 
@@ -77,6 +79,14 @@ export class TwitchAuth {
   }
 
   async init(): Promise<AuthState> {
+    try {
+      return await this.initOnce();
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async initOnce(): Promise<AuthState> {
     try {
       this.secrets = await this.deps.secrets.load();
     } catch (e) {
