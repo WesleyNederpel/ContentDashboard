@@ -9,7 +9,8 @@ import type { Store } from '../db/store.ts';
 import { buildCredits, selectSnapshotSession } from '../domain/snapshot.ts';
 import { summarize } from '../domain/summary.ts';
 import type { SessionManager } from '../domain/sessions.ts';
-import { loadSettings, validateSettings } from '../domain/settings.ts';
+import { loadSettings, validateSettings, type CreditsSettings } from '../domain/settings.ts';
+import { createTestSession } from '../domain/testdata.ts';
 import { BodyError, readJson } from './body.ts';
 import type { Logger } from '../log.ts';
 import type { AppStatus } from '../status.ts';
@@ -126,6 +127,20 @@ export function createApp(deps: AppDeps): Server {
     return payload;
   }
 
+  /** Test payload from the latest test session (created when none exists). Never saved as a snapshot. */
+  function testCredits(settings: CreditsSettings) {
+    const at = now();
+    const session = store.getLatestTestSession() ?? store.getSession(createTestSession(store, at))!;
+    return buildCredits({
+      session,
+      chat: store.chatCounts(session.id),
+      events: store.events(session.id),
+      settings,
+      ownLogin: auth.login ?? config.ownLogin,
+      now: at,
+    });
+  }
+
   async function serveStatic(res: ServerResponse, rawPath: string): Promise<void> {
     let decoded: string;
     try {
@@ -169,6 +184,33 @@ export function createApp(deps: AppDeps): Server {
           sendStatus(res, 200, loadSettings(store));
         }
       } else notAllowed(res, 'GET, HEAD, PUT');
+      return true;
+    }
+    if (path === '/api/test/data') {
+      if (method !== 'POST') notAllowed(res, 'POST');
+      else {
+        await readJson(req);
+        sendStatus(res, 201, { sessionId: createTestSession(store, now()) });
+      }
+      return true;
+    }
+    if (path === '/api/preview') {
+      if (method !== 'POST') {
+        notAllowed(res, 'POST');
+        return true;
+      }
+      const body = await readJson(req);
+      const draft = typeof body === 'object' && body !== null ? (body as { settings?: unknown }).settings : undefined;
+      let settings = loadSettings(store);
+      if (draft !== undefined) {
+        const result = validateSettings(draft);
+        if (!result.ok) {
+          sendStatus(res, 400, { errors: result.errors });
+          return true;
+        }
+        settings = result.settings;
+      }
+      sendJson(res, testCredits(settings));
       return true;
     }
     if (path === '/api/sessions') {
@@ -243,6 +285,12 @@ export function createApp(deps: AppDeps): Server {
 
     switch (path) {
       case '/api/credits':
+        if (query.get('test') === '1') {
+          if (store.getOpenSession()) {
+            return sendStatus(res, 409, { error: 'Er loopt een stream. Testcredits zijn uitgeschakeld.' });
+          }
+          return sendJson(res, testCredits(loadSettings(store)));
+        }
         return sendJson(res, credits());
       case '/api/status':
         return sendJson(res, {

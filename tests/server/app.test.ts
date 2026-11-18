@@ -653,3 +653,76 @@ test('WebSocket /live with a foreign Origin is still 403 for chat clients', asyn
   assert.match(err.message, /403/);
   assert.equal(t.status.chatClients, 0);
 });
+
+test('GET /api/credits?test=1 returns isTest true and saves no snapshot', async () => {
+  const t = await setup();
+  const res = await get(t.port, '/api/credits?test=1');
+  assert.equal(res.status, 200);
+  const payload = JSON.parse(res.body);
+  assert.equal(payload.isTest, true);
+  assert.ok(payload.sections.length > 2);
+  const test = t.store.getLatestTestSession()!;
+  assert.equal(payload.sessionId, test.id);
+  assert.deepEqual(t.store.snapshots(test.id), []);
+  // A second call reuses the same test session.
+  assert.equal(JSON.parse((await get(t.port, '/api/credits?test=1')).body).sessionId, test.id);
+});
+
+test('GET /api/credits?test=1 is 409 while a real session is open', async () => {
+  const t = await setup();
+  t.store.openSession('manual', NOW);
+  const res = await get(t.port, '/api/credits?test=1');
+  assert.equal(res.status, 409);
+  assert.deepEqual(JSON.parse(res.body), { error: 'Er loopt een stream. Testcredits zijn uitgeschakeld.' });
+  assert.equal(t.store.getLatestTestSession(), null);
+});
+
+test('GET /api/credits (no test) never uses a test session', async () => {
+  const t = await setup();
+  await send(t.port, 'POST', '/api/test/data', '{}');
+  assert.ok(t.store.getLatestTestSession());
+  const payload = JSON.parse((await get(t.port, '/api/credits')).body);
+  assert.equal(payload.isTest, false);
+  assert.equal(payload.sessionId, null);
+});
+
+test('POST /api/test/data makes a fresh test session', async () => {
+  const t = await setup();
+  const a = await send(t.port, 'POST', '/api/test/data', '{}');
+  assert.equal(a.status, 201);
+  const b = await send(t.port, 'POST', '/api/test/data', '{}');
+  assert.notEqual(JSON.parse(a.body).sessionId, JSON.parse(b.body).sessionId);
+  assert.equal(t.store.getLatestTestSession()!.id, JSON.parse(b.body).sessionId);
+  assert.equal((await send(t.port, 'POST', '/api/test/data', '{}', {}, null)).status, 403);
+  assert.equal((await get(t.port, '/api/test/data')).status, 405);
+});
+
+test('POST /api/preview with draft settings uses them (accent) without saving them', async () => {
+  const t = await setup();
+  const draft = { ...DEFAULT_SETTINGS, accent: '#112233' };
+  const res = await send(t.port, 'POST', '/api/preview', JSON.stringify({ settings: draft }));
+  assert.equal(res.status, 200);
+  const payload = JSON.parse(res.body);
+  assert.equal(payload.isTest, true);
+  assert.equal(payload.style.accent, '#112233');
+  assert.equal(t.store.getSetting('credits'), undefined);
+  assert.deepEqual(t.store.snapshots(payload.sessionId), []);
+  const saved = JSON.parse((await send(t.port, 'POST', '/api/preview', '{}')).body);
+  assert.equal(saved.style.accent, DEFAULT_SETTINGS.accent);
+});
+
+test('POST /api/preview is allowed while a real session is open and saves no snapshot', async () => {
+  const t = await setup();
+  const open = t.store.openSession('manual', NOW);
+  const res = await send(t.port, 'POST', '/api/preview', '{}');
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.body).isTest, true);
+  assert.deepEqual(t.store.snapshots(open), []);
+});
+
+test('POST /api/preview with invalid settings is 400', async () => {
+  const t = await setup();
+  const res = await send(t.port, 'POST', '/api/preview', JSON.stringify({ settings: { ...DEFAULT_SETTINGS, accent: 'rood' } }));
+  assert.equal(res.status, 400);
+  assert.ok(JSON.parse(res.body).errors.length > 0);
+});
