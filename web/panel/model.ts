@@ -180,6 +180,13 @@ export function donolinkDot(s: DonoLinkState): 'ok' | 'warn' | 'bad' | 'off' {
   return 'bad';
 }
 
+/** States where the key form shows: no usable key yet, or one that a new key should replace (saving replaces it in one step). */
+const NEEDS_KEY: readonly DonoLinkState[] = ['not_configured', 'invalid_key', 'missing_scopes', 'expiring'];
+
+export function donolinkShowsKeyForm(s: DonoLinkState): boolean {
+  return NEEDS_KEY.includes(s);
+}
+
 export function donolinkLabel(s: DonoLinkState, info: DonoLinkInfo | null): string {
   switch (s) {
     case 'not_configured':
@@ -190,7 +197,9 @@ export function donolinkLabel(s: DonoLinkState, info: DonoLinkInfo | null): stri
       return info?.name ? `Gekoppeld als ${info.name}` : 'Gekoppeld';
     case 'expiring': {
       const days = info?.daysLeft;
-      return days === null || days === undefined ? 'Sleutel verloopt binnenkort' : `Sleutel verloopt over ${days} ${days === 1 ? 'dag' : 'dagen'}`;
+      if (days === null || days === undefined) return 'Sleutel verloopt binnenkort';
+      if (days <= 0) return 'Sleutel verloopt vandaag';
+      return `Sleutel verloopt over ${days} ${days === 1 ? 'dag' : 'dagen'}`;
     }
     case 'missing_scopes':
       return `Sleutel mist rechten: ${(info?.missingScopes ?? []).join(', ')}`;

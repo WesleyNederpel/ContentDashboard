@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, donolinkDetail, donolinkDot, donolinkLabel, donationsNote, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, donolinkDetail, donolinkShowsKeyForm, donolinkDot, donolinkLabel, donationsNote, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
@@ -189,6 +189,16 @@ test('donolinkLabel has the Dutch copy for every state, without — or –', () 
   assert.equal(donolinkLabel('error', null), 'DonoLink niet bereikbaar');
   const states: DonoLinkState[] = ['not_configured', 'checking', 'connected', 'expiring', 'missing_scopes', 'invalid_key', 'error'];
   for (const s of states) assert.match(donolinkLabel(s, dlInfo({ daysLeft: 2, missingScopes: ['a'] })), /^[^—–]+$/, s);
+});
+
+test('donolinkLabel says the key expires today when no days are left', () => {
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 0 })), 'Sleutel verloopt vandaag');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: -1 })), 'Sleutel verloopt vandaag');
+});
+
+test('donolinkShowsKeyForm: the key form shows when a key is needed and while it is expiring', () => {
+  for (const s of ['not_configured', 'invalid_key', 'missing_scopes', 'expiring'] as const) assert.equal(donolinkShowsKeyForm(s), true, s);
+  for (const s of ['checking', 'connected', 'error'] as const) assert.equal(donolinkShowsKeyForm(s), false, s);
 });
 
 test('donolinkDot', () => {

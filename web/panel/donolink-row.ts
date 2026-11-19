@@ -1,12 +1,9 @@
 import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
 import { ApiError, sendJson } from './api.ts';
 import { el, errorMessages, field } from './form.ts';
-import { donolinkDetail, donolinkDot, donolinkLabel } from './model.ts';
+import { donolinkDetail, donolinkDot, donolinkLabel, donolinkShowsKeyForm } from './model.ts';
 
 type Answer = { donolink: DonoLinkState; donolinkInfo: DonoLinkInfo | null };
-
-/** States where a key is stored but unusable: the form stays visible so a new key can replace it. */
-const NEEDS_KEY: readonly DonoLinkState[] = ['not_configured', 'invalid_key', 'missing_scopes'];
 
 /**
  * The DonoLink row on the Status tab. It is built once and only updated afterwards, so the status
@@ -85,7 +82,7 @@ export function createDonoLinkRow(refresh: () => void): { element: HTMLElement; 
     const dt = donolinkDot(s);
     dot.className = dt === 'off' ? 'dot' : `dot ${dt}`;
     label.textContent = donolinkLabel(s, info);
-    const needsKey = NEEDS_KEY.includes(s);
+    const needsKey = donolinkShowsKeyForm(s);
     form.hidden = !needsKey;
     hint.hidden = !needsKey;
     remove.hidden = s === 'not_configured';
