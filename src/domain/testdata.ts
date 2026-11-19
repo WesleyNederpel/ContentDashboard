@@ -60,6 +60,27 @@ export function fillDemoData(store: Store, sessionId: number, end: Date): void {
   ev('sub', 'GeschonkenSub', 1, 25, true);
   ev('cheer', 'GelijkA', 800, 45);
   ev('cheer', 'GelijkB', 800, 65);
+
+  // DonoLink donations (cents, EUR): one anonymous and one fully refunded (drops out of the ranking).
+  let d = 0;
+  function don(name: string | null, cents: number, minutesAgo: number, refundedCents = 0): void {
+    store.insertEvent({
+      sessionId: id,
+      source: 'donolink',
+      externalId: `demo-don-${++d}`,
+      type: 'donation',
+      user: name ? { id: `donolink:${name.toLowerCase()}`, login: name.toLowerCase(), name } : null,
+      amount: cents,
+      refundedCents,
+      currency: 'EUR',
+      occurredAt: at(minutesAgo),
+      raw: {},
+    });
+  }
+  don('DonateurDirk', 2500, 22);
+  don(LONG, 1000, 42);
+  don(null, 500, 52);
+  don('TerugbetaaldeTom', 1500, 62, 1500);
 }
 
 /** A fresh, closed test session (is_test) with demo data. It never shows up as a real or listed session. */

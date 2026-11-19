@@ -228,6 +228,17 @@ export class Store {
     return Number(r.changes) > 0;
   }
 
+  /** Sets the refunded amount of an existing event; true only when a row actually changed. */
+  updateRefund(source: EventSource, externalId: string, refundedCents: number): boolean {
+    const r = this.#db
+      .prepare(
+        `UPDATE events SET refunded_cents = ?
+         WHERE source = ? AND external_id = ? AND refunded_cents <> ?`,
+      )
+      .run(refundedCents, source, externalId, refundedCents);
+    return Number(r.changes) > 0;
+  }
+
   incrementChat(sessionId: number, user: Person, at: Date): void {
     const iso = at.toISOString();
     this.#db

@@ -63,3 +63,17 @@ test('demoFollowers gives a handful of followers inside the last 180 minutes, wi
   assert.ok(list.some((f) => f.name.length === 40), 'long name');
   assert.ok(list.some((f) => /\p{Extended_Pictographic}/u.test(f.name)), 'emoji name');
 });
+
+test('a new test session holds four DonoLink donors', () => {
+  const store = Store.open(':memory:');
+  try {
+    const id = createTestSession(store, NOW);
+    const dons = store.events(id).filter((e) => e.source === 'donolink');
+    assert.equal(dons.length, 4);
+    assert.ok(dons.some((e) => e.user === null)); // anonymous
+    assert.ok(dons.some((e) => e.refundedCents > 0)); // partly refunded
+    assert.ok(dons.every((e) => e.type === 'donation' && e.currency === 'EUR'));
+  } finally {
+    store.close();
+  }
+});

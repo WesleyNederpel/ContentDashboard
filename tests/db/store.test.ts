@@ -250,3 +250,14 @@ test('snapshots lists a session\'s snapshots newest first and getSnapshot return
   assert.equal(store.getSnapshot(9999), null);
   store.close();
 });
+
+test('updateRefund changes refunded_cents of an existing event only', () => {
+  const store = Store.open(':memory:');
+  const id = store.openSession('stream_online', T0);
+  store.insertEvent({ ...event(id, 'don_a'), source: 'donolink', type: 'donation', amount: 1000, currency: 'EUR', refundedCents: 0 });
+  assert.equal(store.updateRefund('donolink', 'don_a', 400), true);
+  assert.equal(store.events(id)[0]?.refundedCents, 400);
+  assert.equal(store.updateRefund('donolink', 'don_missing', 400), false);
+  assert.equal(store.updateRefund('donolink', 'don_a', 400), false); // unchanged value
+  store.close();
+});
