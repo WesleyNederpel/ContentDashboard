@@ -72,7 +72,10 @@ async function request(deps: ClientDeps, key: string, path: string): Promise<unk
     if (status === 401) throw new DonoLinkError('auth', 'donolink http 401');
     if (status === 403) {
       const code = await errorCode(res);
-      throw new DonoLinkError(code === 'insufficient_scope' ? 'scope' : 'auth', 'donolink http 403');
+      if (code === 'insufficient_scope') throw new DonoLinkError('scope', 'donolink http 403');
+      // The account is (temporarily) unavailable, not the key: an error state with backoff, not invalid_key.
+      if (code === 'account_unavailable') throw new DonoLinkError('unavailable', 'donolink http 403');
+      throw new DonoLinkError('auth', 'donolink http 403');
     }
     if (status === 429) throw new DonoLinkError('rate_limit', 'donolink http 429', retryAfterMs(res));
     if (status === 503) throw new DonoLinkError('unavailable', 'donolink http 503', retryAfterMs(res));

@@ -136,7 +136,8 @@ test('the abort signal is passed to every fetch', async () => {
 const cases: Array<{ name: string; res: () => Response | Promise<Response>; kind: string; retry: number | null }> = [
   { name: '401', res: () => json({ error: { code: 'invalid_api_key' } }, { status: 401 }), kind: 'auth', retry: null },
   { name: '403 scope', res: () => json({ error: { code: 'insufficient_scope' } }, { status: 403 }), kind: 'scope', retry: null },
-  { name: '403 other', res: () => json({ error: { code: 'account_unavailable' } }, { status: 403 }), kind: 'auth', retry: null },
+  { name: '403 account_unavailable', res: () => json({ error: { code: 'account_unavailable' } }, { status: 403 }), kind: 'unavailable', retry: null },
+  { name: '403 unknown code', res: () => json({ error: { code: 'forbidden' } }, { status: 403 }), kind: 'auth', retry: null },
   { name: '429 retry-after', res: () => json({}, { status: 429, headers: { 'Retry-After': '7' } }), kind: 'rate_limit', retry: 7000 },
   { name: '429 unparsable', res: () => json({}, { status: 429, headers: { 'Retry-After': 'soon' } }), kind: 'rate_limit', retry: 60000 },
   { name: '503 no header', res: () => json({}, { status: 503 }), kind: 'unavailable', retry: 60000 },
