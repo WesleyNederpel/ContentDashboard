@@ -1,4 +1,4 @@
-import { normalizeLogin, type SectionKey } from '../../src/domain/settings.ts';
+import { normalizeLogin, SECTION_LABELS, type SectionKey } from '../../src/domain/settings.ts';
 import type { PlayFailure } from '../../src/server/play.ts';
 import type { AppStatus } from '../../src/status.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
@@ -91,14 +91,6 @@ export function parseExcluded(text: string): string[] {
   }
   return out;
 }
-
-const SECTION_LABELS: Record<SectionKey, string> = {
-  chatters: 'Actiefste chatters',
-  subs: 'Nieuwste Subs',
-  giftsubs: 'Giftsub-supporters',
-  bits: 'Bits-donateurs',
-  donations: 'Donateurs (DonoLink)',
-};
 
 export function sectionLabel(key: SectionKey): string {
   return SECTION_LABELS[key];

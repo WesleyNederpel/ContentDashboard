@@ -1,4 +1,4 @@
-import type { CreditsSettings } from '../../src/domain/settings.ts';
+import { FIELD_LABELS, type CreditsSettings } from '../../src/domain/settings.ts';
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import { getJson, sendJson } from './api.ts';
 import { el, errorMessages, field, saveControls } from './form.ts';
@@ -123,12 +123,12 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
 
   const controls = el('div', 'style-controls');
   controls.append(
-    field('Accentkleur', accent),
-    sliderField('Scrolsnelheid', slider(10, 200, 5, draft.speedPxPerSec), (n) => `${n} px/s`, (n) => { draft.speedPxPerSec = n; }),
-    sliderField('Breedte van de kolom', slider(20, 60, 1, draft.widthPct), (n) => `${n} %`, (n) => { draft.widthPct = n; }),
-    field('Kant van het scherm', side),
-    sliderField('Achtergrond donkerte', slider(0, 100, 1, Math.round(draft.backdropOpacity * 100)), (n) => `${n} %`, (n) => { draft.backdropOpacity = n / 100; }),
-    sliderField('Ruimte tussen secties', slider(40, 300, 5, draft.sectionGapPx), (n) => `${n} px`, (n) => { draft.sectionGapPx = n; }),
+    field(FIELD_LABELS.accent, accent),
+    sliderField(FIELD_LABELS.speedPxPerSec, slider(10, 200, 5, draft.speedPxPerSec), (n) => `${n} px/s`, (n) => { draft.speedPxPerSec = n; }),
+    sliderField(FIELD_LABELS.widthPct, slider(20, 60, 1, draft.widthPct), (n) => `${n} %`, (n) => { draft.widthPct = n; }),
+    field(FIELD_LABELS.side, side),
+    sliderField(FIELD_LABELS.backdropOpacity, slider(0, 100, 1, Math.round(draft.backdropOpacity * 100)), (n) => `${n} %`, (n) => { draft.backdropOpacity = n / 100; }),
+    sliderField(FIELD_LABELS.sectionGapPx, slider(40, 300, 5, draft.sectionGapPx), (n) => `${n} px`, (n) => { draft.sectionGapPx = n; }),
   );
 
   const replay = el('button', 'button secondary', 'Opnieuw afspelen');

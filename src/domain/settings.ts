@@ -144,13 +144,29 @@ export function normalizeLogin(raw: string): string {
 }
 
 const SECTION_KEYS: readonly SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations'];
-const SECTION_LABELS: Record<SectionKey, string> = {
-  chatters: 'Chatters',
-  subs: 'Subs',
-  giftsubs: 'Giftsubs',
-  bits: 'Bits',
-  donations: 'Donaties',
+/** User-facing section names: the panel shows them and the validation messages use them. */
+export const SECTION_LABELS: Record<SectionKey, string> = {
+  chatters: 'Actiefste chatters',
+  subs: 'Nieuwste Subs',
+  giftsubs: 'Giftsub-supporters',
+  bits: 'Bits-donateurs',
+  donations: 'Donateurs (DonoLink)',
 };
+/** User-facing field names: the panel labels and the validation messages share them. */
+export const FIELD_LABELS = {
+  openingTitle: 'Openingstitel',
+  openingSubtitle: 'Openingsondertitel',
+  closingTitle: 'Sluitingstitel',
+  closingSubtitle: 'Sluitingsondertitel',
+  accent: 'Accentkleur',
+  speedPxPerSec: 'Scrolsnelheid',
+  widthPct: 'Breedte van de kolom',
+  side: 'Kant van het scherm',
+  backdropOpacity: 'Achtergrond donkerte',
+  sectionGapPx: 'Ruimte tussen secties',
+  includeGiftedInSubs: 'Giftsub-ontvangers in de Subs-lijst',
+  extraExcluded: 'Extra uitgesloten accounts',
+} as const;
 const LOGIN_RE = /^[a-z0-9_]{1,25}$/;
 const ACCENT_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -218,26 +234,26 @@ export function validateSettings(
     out.sections = list;
   }
 
-  out.openingTitle = text(input.openingTitle, 'Openingstitel', 1, 60) ?? out.openingTitle;
-  out.openingSubtitle = text(input.openingSubtitle, 'Openingsondertitel', 0, 80) ?? out.openingSubtitle;
-  out.closingTitle = text(input.closingTitle, 'Sluitingstitel', 1, 60) ?? out.closingTitle;
-  out.closingSubtitle = text(input.closingSubtitle, 'Sluitingsondertitel', 0, 80) ?? out.closingSubtitle;
+  out.openingTitle = text(input.openingTitle, FIELD_LABELS.openingTitle, 1, 60) ?? out.openingTitle;
+  out.openingSubtitle = text(input.openingSubtitle, FIELD_LABELS.openingSubtitle, 0, 80) ?? out.openingSubtitle;
+  out.closingTitle = text(input.closingTitle, FIELD_LABELS.closingTitle, 1, 60) ?? out.closingTitle;
+  out.closingSubtitle = text(input.closingSubtitle, FIELD_LABELS.closingSubtitle, 0, 80) ?? out.closingSubtitle;
 
   if (typeof input.accent === 'string' && ACCENT_RE.test(input.accent)) out.accent = input.accent;
-  else errors.push('Accentkleur moet een hexkleur zijn zoals #F2711C.');
-  out.speedPxPerSec = range(input.speedPxPerSec, 'Scrollsnelheid', 10, 200, false) ?? out.speedPxPerSec;
-  out.widthPct = range(input.widthPct, 'Kolombreedte', 20, 60, false) ?? out.widthPct;
+  else errors.push(`${FIELD_LABELS.accent} moet een hexkleur zijn zoals #F2711C.`);
+  out.speedPxPerSec = range(input.speedPxPerSec, FIELD_LABELS.speedPxPerSec, 10, 200, false) ?? out.speedPxPerSec;
+  out.widthPct = range(input.widthPct, FIELD_LABELS.widthPct, 20, 60, false) ?? out.widthPct;
   if (input.side === 'left' || input.side === 'right') out.side = input.side;
-  else errors.push('Kolomkant moet links of rechts zijn.');
-  out.backdropOpacity = range(input.backdropOpacity, 'Achtergrondduisternis', 0, 1, false) ?? out.backdropOpacity;
-  out.sectionGapPx = range(input.sectionGapPx, 'Ruimte tussen secties', 40, 300, true) ?? out.sectionGapPx;
+  else errors.push(`${FIELD_LABELS.side} moet links of rechts zijn.`);
+  out.backdropOpacity = range(input.backdropOpacity, FIELD_LABELS.backdropOpacity, 0, 1, false) ?? out.backdropOpacity;
+  out.sectionGapPx = range(input.sectionGapPx, FIELD_LABELS.sectionGapPx, 40, 300, true) ?? out.sectionGapPx;
   if (typeof input.includeGiftedInSubs === 'boolean') out.includeGiftedInSubs = input.includeGiftedInSubs;
-  else errors.push('Giftsub-ontvangers in de Subs-lijst moet ja of nee zijn.');
+  else errors.push(`${FIELD_LABELS.includeGiftedInSubs} moet ja of nee zijn.`);
 
   if (!Array.isArray(input.extraExcluded)) {
-    errors.push('Uitgesloten accounts moet een lijst zijn.');
+    errors.push(`${FIELD_LABELS.extraExcluded} moet een lijst zijn.`);
   } else if (input.extraExcluded.length > 100) {
-    errors.push('Uitgesloten accounts mag maximaal 100 items bevatten.');
+    errors.push(`${FIELD_LABELS.extraExcluded} mag maximaal 100 items bevatten.`);
   } else {
     const logins: string[] = [];
     let bad = false;
@@ -252,7 +268,7 @@ export function validateSettings(
       else if (!logins.includes(login)) logins.push(login);
     }
     if (bad) {
-      errors.push('Uitgesloten accounts mag alleen geldige Twitch-namen bevatten (letters, cijfers en _, maximaal 25 tekens).');
+      errors.push(`${FIELD_LABELS.extraExcluded} mag alleen geldige Twitch-namen bevatten (letters, cijfers en _, maximaal 25 tekens).`);
     }
     out.extraExcluded = logins;
   }

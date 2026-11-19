@@ -1,4 +1,4 @@
-import type { CreditsSettings, SectionSetting } from '../../src/domain/settings.ts';
+import { FIELD_LABELS, type CreditsSettings, type SectionSetting } from '../../src/domain/settings.ts';
 import { getJson } from './api.ts';
 import { el, field, saveControls } from './form.ts';
 import { moveItem, parseExcluded, sectionLabel } from './model.ts';
@@ -139,10 +139,10 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
 
   const texts = el('div', 'text-grid');
   texts.append(
-    field('Openingstitel', textInput(text.openingTitle, (v) => { text.openingTitle = v; }, 60)),
-    field('Openingsondertitel', textInput(text.openingSubtitle, (v) => { text.openingSubtitle = v; }, 80)),
-    field('Sluitingstitel', textInput(text.closingTitle, (v) => { text.closingTitle = v; }, 60)),
-    field('Sluitingsondertitel', textInput(text.closingSubtitle, (v) => { text.closingSubtitle = v; }, 80)),
+    field(FIELD_LABELS.openingTitle, textInput(text.openingTitle, (v) => { text.openingTitle = v; }, 60)),
+    field(FIELD_LABELS.openingSubtitle, textInput(text.openingSubtitle, (v) => { text.openingSubtitle = v; }, 80)),
+    field(FIELD_LABELS.closingTitle, textInput(text.closingTitle, (v) => { text.closingTitle = v; }, 60)),
+    field(FIELD_LABELS.closingSubtitle, textInput(text.closingSubtitle, (v) => { text.closingSubtitle = v; }, 80)),
   );
 
   const gifted = el('input');
@@ -151,7 +151,7 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
   gifted.addEventListener('change', () => {
     includeGifted = gifted.checked;
   });
-  const giftedField = field('Giftsub-ontvangers in de Subs-lijst', gifted, 'field inline');
+  const giftedField = field(FIELD_LABELS.includeGiftedInSubs, gifted, 'field inline');
 
   const excluded = el('textarea');
   excluded.rows = 5;
@@ -159,7 +159,7 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
   excluded.addEventListener('input', () => {
     excludedText = excluded.value;
   });
-  const excludedField = field('Extra uitgesloten accounts', excluded);
+  const excludedField = field(FIELD_LABELS.extraExcluded, excluded);
   excludedField.append(el('p', 'hint', 'Een account per regel. Bekende bots zijn al uitgesloten.'));
 
   const { errors, ok, save } = saveControls(

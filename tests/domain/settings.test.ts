@@ -98,7 +98,7 @@ test('an invalid login like "a b" is an error, not stored', () => {
   s.extraExcluded = ['a b'];
   const errors = errorsOf(s);
   assert.equal(errors.length, 1);
-  assert.ok(errors[0]!.startsWith('Uitgesloten accounts'));
+  assert.ok(errors[0]!.startsWith('Extra uitgesloten accounts'));
 });
 
 test('exclusion list is capped at 100 entries', () => {
