@@ -18,6 +18,7 @@ import type { AppStatus } from '../status.ts';
 import type { Follower } from '../domain/types.ts';
 import { AuthError, OPTIONAL_SCOPES, type TwitchAuth } from '../twitch/auth.ts';
 import type { YouTubeAuth } from '../youtube/auth.ts';
+import type { DonoLinkLink } from '../donolink/link.ts';
 
 export interface AppDeps {
   store: Store;
@@ -37,6 +38,11 @@ export interface AppDeps {
   followers?: (since: Date, until: Date | null) => Promise<Follower[]>;
   /** Called after a successful YouTube login (the app starts the live-chat poller here). */
   onYouTubeLogin?: () => void;
+  /** DonoLink: key management and the donations refresh run when the credits start. */
+  donolink?: {
+    link: Pick<DonoLinkLink, 'state' | 'info' | 'saveKey' | 'removeKey'>;
+    refresh: () => Promise<void>;
+  };
 }
 
 const MIME: Record<string, string> = {
@@ -135,15 +141,23 @@ export function createApp(deps: AppDeps): Server {
     const at = now();
     const session = selectSnapshotSession(store, at);
     const settings = loadSettings(store);
-    let followers: Follower[] = [];
     const followersOn = settings.sections.some((s) => s.key === 'followers' && s.enabled);
-    if (session && followersOn) {
-      try {
-        followers = await fetchFollowers(session.startedAt, session.endedAt);
-      } catch (e) {
-        log.warn('Fetching followers failed', { error: errName(e) });
-      }
-    }
+    const donationsOn = settings.sections.some((s) => s.key === 'donations' && s.enabled);
+    // Both start together; each side catches its own error so one failing never costs the other.
+    const followersPromise: Promise<Follower[]> =
+      session && followersOn
+        ? fetchFollowers(session.startedAt, session.endedAt).catch((e: unknown) => {
+            log.warn('Fetching followers failed', { error: errName(e) });
+            return [];
+          })
+        : Promise.resolve([]);
+    const donationsPromise: Promise<void> =
+      session && donationsOn && deps.donolink
+        ? deps.donolink.refresh().catch((e: unknown) => {
+            log.warn('Refreshing DonoLink donations failed', { error: errName(e) });
+          })
+        : Promise.resolve();
+    const [followers] = await Promise.all([followersPromise, donationsPromise]);
     const payload = buildCredits({
       session,
       chat: session ? store.chatCounts(session.id) : [],
@@ -204,6 +218,11 @@ export function createApp(deps: AppDeps): Server {
     sendStatus(res, 405, { error: 'Methode niet toegestaan.' }, { allow });
   }
 
+  function donolinkStatus() {
+    const link = deps.donolink?.link;
+    return { donolink: link?.state ?? 'not_configured', donolinkInfo: link && link.state !== 'not_configured' ? link.info : null };
+  }
+
   /** Settings and session routes. Returns false when the path is not one of them. */
   async function routeApi(req: IncomingMessage, res: ServerResponse, method: string, path: string): Promise<boolean> {
     const isRead = method === 'GET' || method === 'HEAD';
@@ -217,6 +236,25 @@ export function createApp(deps: AppDeps): Server {
           sendStatus(res, 200, loadSettings(store));
         }
       } else notAllowed(res, 'GET, HEAD, PUT');
+      return true;
+    }
+    if (path === '/api/donolink/key') {
+      const link = deps.donolink?.link;
+      if (method !== 'POST' && method !== 'DELETE') notAllowed(res, 'POST, DELETE');
+      else if (!link) sendStatus(res, 404, { error: 'DonoLink is niet beschikbaar.' });
+      else if (method === 'POST') {
+        const body = await readJson(req);
+        const key = typeof body === 'object' && body !== null ? (body as { key?: unknown }).key : undefined;
+        if (typeof key !== 'string') sendStatus(res, 400, { error: 'Dit lijkt geen DonoLink-sleutel.' });
+        else {
+          const result = await link.saveKey(key);
+          if (result.ok) sendStatus(res, 200, donolinkStatus());
+          else sendStatus(res, result.status, { error: result.error });
+        }
+      } else {
+        await link.removeKey();
+        sendStatus(res, 200, donolinkStatus());
+      }
       return true;
     }
     if (path === '/api/test/data') {
@@ -347,6 +385,7 @@ export function createApp(deps: AppDeps): Server {
           chatClients: status.chatClients,
           youtube: youtubeStatus(),
           twitchFollowers: auth.hasScope(OPTIONAL_SCOPES[0]),
+          ...donolinkStatus(),
           session: ((open) => (open ? summarize(store, open) : null))(store.getOpenSession()),
         });
       case '/auth/twitch': {

@@ -1,4 +1,5 @@
 import { loadConfig } from './config.ts';
+import { rm } from 'node:fs/promises';
 import { Store } from './db/store.ts';
 import { Ingest } from './domain/ingest.ts';
 import { SessionManager } from './domain/sessions.ts';
@@ -6,6 +7,8 @@ import { createLogger } from './log.ts';
 import { BadgeCache } from './chat/badges.ts';
 import { ChatHub } from './chat/hub.ts';
 import { twitchChatSink } from './chat/twitch.ts';
+import { DonoLinkLink, type DonoLinkSecrets } from './donolink/link.ts';
+import { DonoLinkPoller } from './donolink/poller.ts';
 import { createApp } from './server/app.ts';
 import type { AppStatus } from './status.ts';
 import { TwitchAuth } from './twitch/auth.ts';
@@ -79,6 +82,26 @@ const youtubeChat = new YouTubeChat({
   apiUrl: config.youtubeApiUrl,
 });
 
+// DonoLink has its own donolink.bin; like the others, it is only read by link.init() after startup.
+const donolinkLink = new DonoLinkLink({
+  secrets: new SecretStore<DonoLinkSecrets>(config.donolinkSecretsPath, dpapiProtector),
+  fetch,
+  apiUrl: config.donolinkApiUrl,
+  log,
+  now: () => new Date(),
+  removeFile: () => rm(config.donolinkSecretsPath, { force: true }),
+});
+const donolinkPoller = new DonoLinkPoller({
+  store,
+  sessions,
+  link: donolinkLink,
+  fetch,
+  apiUrl: config.donolinkApiUrl,
+  log,
+  now: () => new Date(),
+});
+let donolinkRecheck: ReturnType<typeof setInterval> | null = null;
+
 const server = createApp({
   store,
   auth,
@@ -91,6 +114,7 @@ const server = createApp({
   onTwitchLogin: onAuthed,
   youtubeAuth,
   onYouTubeLogin: () => youtubeChat.start(),
+  donolink: { link: donolinkLink, refresh: () => donolinkPoller.refresh() },
 });
 
 let stopValidation: () => void = () => {};
@@ -100,6 +124,8 @@ function shutdown(signal: string): void {
   stopValidation();
   eventsub.stop();
   youtubeChat.stop();
+  donolinkPoller.stop();
+  if (donolinkRecheck) clearInterval(donolinkRecheck);
   server.close();
   server.closeAllConnections();
   store.close();
@@ -145,4 +171,13 @@ try {
 } catch (e) {
   status.youtube = 'error';
   log.error('YouTube chat could not start', { error: e instanceof Error ? e.name : 'Error' });
+}
+
+// Last, and on its own: a DonoLink failure must never affect Twitch or YouTube.
+try {
+  await donolinkLink.init();
+  donolinkPoller.start();
+  donolinkRecheck = setInterval(() => void donolinkLink.recheck(), 3_600_000);
+} catch (e) {
+  log.error('DonoLink could not start', { error: e instanceof Error ? e.name : 'Error' });
 }

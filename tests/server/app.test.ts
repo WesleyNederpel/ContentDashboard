@@ -33,6 +33,7 @@ async function setup(
   authOver: Partial<Record<string, unknown>> = {},
   ytOver: Partial<Record<string, unknown>> | null = null,
   followers?: (since: Date, until: Date | null) => Promise<Follower[]>,
+  donolink?: NonNullable<Parameters<typeof createApp>[0]['donolink']>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'app-test-'));
   const webRoot = join(dir, 'web');
@@ -98,6 +99,7 @@ async function setup(
     youtubeAuth: youtubeAuth as unknown as YouTubeAuth | undefined,
     onYouTubeLogin: () => void ytLogins++,
     ...(followers ? { followers } : {}),
+    ...(donolink ? { donolink } : {}),
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -206,6 +208,8 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
     chatClients: 0,
     youtube: 'idle',
     twitchFollowers: false,
+    donolink: 'not_configured',
+    donolinkInfo: null,
     session: null,
   });
 
@@ -908,4 +912,163 @@ test('GET /api/status reports twitchFollowers from the token scopes', async () =
   assert.deepEqual(asked, ['moderator:read:followers']);
   const none = await setup({ hasScope: () => false });
   assert.equal(JSON.parse((await get(none.port, '/api/status')).body).twitchFollowers, false);
+});
+
+const DL_KEY = 'dl_live_SUPERSECRETKEY123';
+
+function fakeDonolink(
+  over: { saveResult?: { ok: true } | { ok: false; status: 400 | 502; error: string }; refresh?: () => Promise<void> } = {},
+) {
+  const calls = { saved: [] as string[], removed: 0, refreshed: 0 };
+  const link = {
+    state: 'connected' as string,
+    info: { name: 'Wes', keyPrefix: 'dl_live_ab', expiresAt: null, daysLeft: null, missingScopes: [] as string[] },
+    key: DL_KEY,
+    saveKey: async (k: string) => (calls.saved.push(k), over.saveResult ?? { ok: true as const }),
+    removeKey: async () => void calls.removed++,
+  };
+  const refresh = async () => {
+    calls.refreshed++;
+    if (over.refresh) await over.refresh();
+  };
+  return { calls, deps: { link, refresh } as unknown as NonNullable<Parameters<typeof createApp>[0]['donolink']>, link };
+}
+
+async function enableDonations(t: Awaited<ReturnType<typeof setup>>) {
+  const settings = JSON.parse((await get(t.port, '/api/settings')).body);
+  for (const s of settings.sections) if (s.key === 'donations') s.enabled = true;
+  assert.equal((await send(t.port, 'PUT', '/api/settings', JSON.stringify(settings))).status, 200);
+}
+
+test('POST /api/donolink/key saves the key and answers with state and info', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  const res = await send(t.port, 'POST', '/api/donolink/key', JSON.stringify({ key: DL_KEY }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { donolink: 'connected', donolinkInfo: f.link.info });
+  assert.deepEqual(f.calls.saved, [DL_KEY]);
+});
+
+test('POST /api/donolink/key passes a SaveResult failure through', async () => {
+  const f = fakeDonolink({ saveResult: { ok: false, status: 502, error: 'DonoLink antwoordt niet.' } });
+  const t = await setup({}, null, undefined, f.deps);
+  const res = await send(t.port, 'POST', '/api/donolink/key', JSON.stringify({ key: DL_KEY }));
+  assert.equal(res.status, 502);
+  assert.deepEqual(JSON.parse(res.body), { error: 'DonoLink antwoordt niet.' });
+});
+
+test('POST /api/donolink/key without a string key answers 400', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  for (const body of [{}, { key: 5 }, [], null]) {
+    const res = await send(t.port, 'POST', '/api/donolink/key', JSON.stringify(body));
+    assert.equal(res.status, 400);
+    assert.deepEqual(JSON.parse(res.body), { error: 'Dit lijkt geen DonoLink-sleutel.' });
+  }
+  assert.deepEqual(f.calls.saved, []);
+});
+
+test('POST /api/donolink/key without Origin answers 403', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  const res = await send(t.port, 'POST', '/api/donolink/key', JSON.stringify({ key: DL_KEY }), {}, null);
+  assert.equal(res.status, 403);
+  assert.deepEqual(f.calls.saved, []);
+});
+
+test('DELETE /api/donolink/key removes the key; GET answers 405', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  const res = await send(t.port, 'DELETE', '/api/donolink/key');
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { donolink: 'connected', donolinkInfo: f.link.info });
+  assert.equal(f.calls.removed, 1);
+  const g = await get(t.port, '/api/donolink/key');
+  assert.equal(g.status, 405);
+  assert.equal(g.headers.allow, 'POST, DELETE');
+});
+
+test('GET /api/status reports donolink state and info, never the key', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  const res = await get(t.port, '/api/status');
+  const body = JSON.parse(res.body);
+  assert.equal(body.donolink, 'connected');
+  assert.deepEqual(body.donolinkInfo, f.link.info);
+  assert.ok(!res.body.includes(DL_KEY));
+});
+
+test('GET /api/status says not_configured with null info without the dep or when not configured', async () => {
+  const t = await setup();
+  const body = JSON.parse((await get(t.port, '/api/status')).body);
+  assert.equal(body.donolink, 'not_configured');
+  assert.equal(body.donolinkInfo, null);
+  const f = fakeDonolink();
+  f.link.state = 'not_configured';
+  const t2 = await setup({}, null, undefined, f.deps);
+  assert.equal(JSON.parse((await get(t2.port, '/api/status')).body).donolinkInfo, null);
+});
+
+test('GET /api/credits starts the donations refresh together with the followers fetch', async () => {
+  const events: string[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const f = fakeDonolink({
+    refresh: async () => {
+      events.push('refresh:start');
+      await gate;
+      events.push('refresh:end');
+    },
+  });
+  const t = await setup(
+    {},
+    null,
+    async () => {
+      events.push('followers:start');
+      await gate;
+      events.push('followers:end');
+      return [];
+    },
+    f.deps,
+  );
+  await enableDonations(t);
+  t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  const pending = get(t.port, '/api/credits');
+  await waitFor(() => events.includes('refresh:start') && events.includes('followers:start'));
+  assert.ok(!events.some((e) => e.endsWith(':end')));
+  release();
+  assert.equal((await pending).status, 200);
+  assert.equal(f.calls.refreshed, 1);
+  assert.equal(events.filter((e) => e === 'followers:start').length, 1);
+});
+
+test('GET /api/credits does not refresh donations when the section is off', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  assert.equal((await get(t.port, '/api/credits')).status, 200);
+  assert.equal(f.calls.refreshed, 0);
+});
+
+test('GET /api/credits still answers 200 when the donations refresh rejects', async () => {
+  const f = fakeDonolink({
+    refresh: async () => {
+      throw new TypeError('boom donor-secret');
+    },
+  });
+  const t = await setup({}, null, undefined, f.deps);
+  await enableDonations(t);
+  t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  assert.equal((await get(t.port, '/api/credits')).status, 200);
+  assert.equal(t.lines.filter((l) => l.includes('Refreshing DonoLink donations failed')).length, 1);
+  assert.ok(t.lines.some((l) => l.includes('TypeError')));
+  assert.ok(!t.lines.some((l) => l.includes('donor-secret')));
+});
+
+test('GET /api/credits?test=1 never refreshes donations', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  await enableDonations(t);
+  assert.equal((await get(t.port, '/api/credits?test=1')).status, 200);
+  assert.equal(f.calls.refreshed, 0);
 });
