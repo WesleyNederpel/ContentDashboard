@@ -1,29 +1,7 @@
 import type { CreditsSettings, SectionSetting } from '../../src/domain/settings.ts';
-import { ApiError, getJson, sendJson } from './api.ts';
+import { getJson } from './api.ts';
+import { el, field, saveControls } from './form.ts';
 import { moveItem, parseExcluded, sectionLabel } from './model.ts';
-
-const SAVED = 'Opgeslagen. Geldt vanaf de volgende keer dat de credits starten.';
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-let uid = 0;
-
-/** A real <label> tied to the control it wraps; returns the wrapper. */
-function field(labelText: string, input: HTMLInputElement | HTMLTextAreaElement, className = 'field', srExtra?: string): HTMLElement {
-  const id = `credits-f${++uid}`;
-  input.id = id;
-  const wrap = el('div', className);
-  const label = el('label', undefined, labelText);
-  label.htmlFor = id;
-  if (srExtra) label.append(el('span', 'sr-only', `, ${srExtra}`));
-  wrap.append(label, input);
-  return wrap;
-}
 
 function textInput(value: string, onInput: (v: string) => void, max: number): HTMLInputElement {
   const i = el('input');
@@ -184,48 +162,19 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
   const excludedField = field('Extra uitgesloten accounts', excluded);
   excludedField.append(el('p', 'hint', 'Een account per regel. Bekende bots zijn al uitgesloten.'));
 
-  const errors = el('ul', 'errors');
-  errors.hidden = true;
-  const ok = el('p', 'ok');
-  ok.hidden = true;
-  const save = el('button', 'button', 'Opslaan');
-  save.type = 'button';
-
-  save.addEventListener('click', async () => {
-    errors.hidden = true;
-    ok.hidden = true;
-    save.disabled = true;
-    const body: CreditsSettings = {
+  const { errors, ok, save } = saveControls(
+    () => ({
       ...base,
       sections: sections.map((s) => ({ ...s })),
       ...text,
       includeGiftedInSubs: includeGifted,
       extraExcluded: parseExcluded(excludedText),
-    };
-    try {
-      const res = await sendJson<unknown>('PUT', '/api/settings', body);
-      if (!live()) return;
-      if (res.status === 200) {
-        base = res.data as CreditsSettings;
-        ok.textContent = SAVED;
-        ok.hidden = false;
-      } else {
-        const d = res.data as { errors?: unknown; error?: unknown } | null;
-        const msgs = Array.isArray(d?.errors) ? d.errors.filter((x): x is string => typeof x === 'string') : [];
-        if (msgs.length === 0) {
-          msgs.push(typeof d?.error === 'string' && d.error !== '' ? d.error : `Er ging iets mis (${res.status}).`);
-        }
-        errors.replaceChildren(...msgs.map((m) => el('li', undefined, m)));
-        errors.hidden = false;
-      }
-    } catch (e) {
-      if (!live()) return;
-      errors.replaceChildren(el('li', undefined, e instanceof ApiError ? e.message : 'De app is niet bereikbaar.'));
-      errors.hidden = false;
-    } finally {
-      save.disabled = false;
-    }
-  });
+    }),
+    (stored) => {
+      base = stored;
+    },
+    live,
+  );
 
   root.replaceChildren(
     el('h2', undefined, 'Credits'),

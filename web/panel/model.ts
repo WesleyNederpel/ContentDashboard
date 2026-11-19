@@ -100,3 +100,11 @@ const SECTION_LABELS: Record<SectionKey, string> = {
 export function sectionLabel(key: SectionKey): string {
   return SECTION_LABELS[key];
 }
+
+export const OVERLAY_WIDTH = 1920;
+export const OVERLAY_HEIGHT = 1080;
+
+/** Scale that fits the 1920 wide overlay into a container of the given width. Never below 0.1. */
+export function previewScale(containerWidth: number): number {
+  return Math.max(0.1, containerWidth / OVERLAY_WIDTH);
+}

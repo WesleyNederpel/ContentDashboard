@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, moveItem, parseExcluded, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, formatDateTime, moveItem, parseExcluded, previewScale, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { AppStatus } from '../../src/status.ts';
@@ -115,4 +115,12 @@ test('sectionLabel covers every SectionKey', () => {
   assert.deepEqual(keys.map(sectionLabel), [
     'Actiefste chatters', 'Nieuwste Subs', 'Giftsub-supporters', 'Bits-donateurs', 'Donateurs (DonoLink)',
   ]);
+});
+
+test('previewScale scales the 1920 wide overlay to the container and never goes below 0.1', () => {
+  assert.equal(previewScale(960), 0.5);
+  assert.equal(previewScale(1920), 1);
+  assert.equal(previewScale(0), 0.1);
+  assert.equal(previewScale(-5), 0.1);
+  assert.equal(previewScale(100), 0.1);
 });
