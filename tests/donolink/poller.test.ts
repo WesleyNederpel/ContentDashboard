@@ -360,6 +360,22 @@ test('key removed while a poll is in flight: nothing stored, watermark unchanged
   assert.equal(store.getState(WATERMARK_KEY), undefined);
 });
 
+test('a failure for the old key is not reported after the key was replaced', async () => {
+  let release!: (r: Response) => void;
+  const { poller, link, reports } = setup(
+    () =>
+      new Promise<Response>((r) => {
+        release = r;
+      }),
+  );
+  const running = poller.tick(false);
+  await until(() => release !== undefined);
+  link.key = 'dl_test_newkey_654321';
+  release(new Response(JSON.stringify({ error: { code: 'invalid_api_key' } }), { status: 401 }));
+  await running;
+  assert.deepEqual(reports, []);
+});
+
 test('tick reports ok to the link after a successful fetch', async () => {
   const { poller, reports } = setup();
   await poller.tick(false);

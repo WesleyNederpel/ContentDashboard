@@ -236,7 +236,8 @@ export class DonoLinkPoller {
       const e = signal.aborted ? new DonoLinkError('network', 'donolink request timed out') : caught;
       this.failures++;
       this.retryAfterMs = e instanceof DonoLinkError ? e.retryAfterMs : null;
-      if (e instanceof DonoLinkError) link.report(e);
+      // Like the success path: an answer for a key that was replaced or removed meanwhile says nothing about the current one.
+      if (e instanceof DonoLinkError && link.key === key) link.report(e);
       if (this.failures === 1) {
         log.warn('donolink: poll failed', { kind: e instanceof DonoLinkError ? e.kind : e instanceof Error ? e.name : 'unknown' });
       }
