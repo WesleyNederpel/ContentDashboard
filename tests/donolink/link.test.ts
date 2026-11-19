@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DonoLinkLink, REQUIRED_SCOPES, type DonoLinkSecrets } from '../../src/donolink/link.ts';
@@ -275,6 +275,12 @@ test('report maps error kinds and ignores reports while not_configured', async (
     assert.equal(t.link.state, 'missing_scopes');
     assert.deepEqual(t.link.info.missingScopes, ['donations:read']);
     assert.equal(t.link.key, null);
+    t.next.me = { scopes: [] };
+    await t.link.recheck();
+    t.link.report(new DonoLinkError('scope', 's'));
+    assert.deepEqual(t.link.info.missingScopes, [...REQUIRED_SCOPES]);
+    t.next.me = {};
+    await t.link.recheck();
     t.link.report('ok');
     t.link.report(new DonoLinkError('rate_limit', 'r'));
     assert.equal(t.link.state, 'error');
@@ -340,5 +346,55 @@ test('no log line ever contains the key', async () => {
     await t.link.init();
     assert.ok(t.lines.length > 0);
     for (const l of t.lines) assert.ok(!l.includes(KEY) && !l.includes('abc123def456'), l);
+  } finally { t.cleanup(); }
+});
+
+test('removeKey during a pending refresh save never resurrects the file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dl-link-'));
+  try {
+    const path = join(dir, 'donolink.bin');
+    let gate: Promise<void> | null = null;
+    let open: () => void = () => {};
+    const gated: Protector = {
+      protect: async (plain) => {
+        if (gate) await gate;
+        return protector.protect(plain);
+      },
+      unprotect: protector.unprotect,
+    };
+    const store = new SecretStore<DonoLinkSecrets>(path, gated);
+    let name = 'Streamer';
+    const link = new DonoLinkLink({
+      secrets: store,
+      fetch: (async () => meResponse({ displayName: name })) as unknown as typeof fetch,
+      apiUrl: 'https://x.test',
+      log: { info() {}, warn() {}, error() {} },
+      now: () => NOW,
+      removeFile: async () => rmSync(path, { force: true }),
+    });
+    await link.saveKey(KEY);
+    assert.ok(existsSync(path));
+    name = 'Renamed';
+    gate = new Promise<void>((r) => { open = r; });
+    const re = link.recheck();
+    await new Promise((r) => setTimeout(r, 20));
+    const rm = link.removeKey();
+    await new Promise((r) => setTimeout(r, 20));
+    open();
+    await Promise.all([re, rm]);
+    assert.equal(link.state, 'not_configured');
+    assert.equal(link.key, null);
+    assert.ok(!existsSync(path));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('init tolerates a stored file with missing fields', async () => {
+  const t = setup({ throws: true });
+  try {
+    await t.store.save({ key: KEY } as unknown as DonoLinkSecrets);
+    await t.link.init();
+    assert.equal(t.link.state, 'error');
+    assert.deepEqual(t.link.info, { name: null, keyPrefix: null, expiresAt: null, daysLeft: null, missingScopes: [] });
+    assert.equal(t.link.key, KEY);
   } finally { t.cleanup(); }
 });

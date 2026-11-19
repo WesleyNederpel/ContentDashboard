@@ -67,6 +67,14 @@ export class DonoLinkLink {
   private missingScopes: string[] = [];
   // Bumped on every state-replacing action so a slow /me answer cannot overwrite a newer outcome.
   private generation = 0;
+  // Saves and removals run one after another so a late refresh can never re-create a removed file.
+  private chain: Promise<unknown> = Promise.resolve();
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
 
   constructor(deps: Deps) {
     this.deps = deps;
@@ -110,7 +118,14 @@ export class DonoLinkLink {
       this._state = 'not_configured';
       return;
     }
-    this.current = loaded;
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    this.current = {
+      key: loaded.key,
+      username: str(loaded.username),
+      displayName: str(loaded.displayName),
+      keyPrefix: str(loaded.keyPrefix),
+      expiresAt: typeof loaded.expiresAt === 'string' ? loaded.expiresAt : null,
+    };
     this.missingScopes = [];
     this._state = 'checking';
     await this.check(loaded.key, gen);
@@ -137,7 +152,7 @@ export class DonoLinkLink {
     }
     const secrets = toSecrets(key, me);
     try {
-      await this.deps.secrets.save(secrets);
+      await this.serial(() => this.deps.secrets.save(secrets));
     } catch {
       this.deps.log.warn('donolink: could not store key');
       return { ok: false, status: 502, error: 'Sleutel kon niet worden opgeslagen.' };
@@ -153,7 +168,7 @@ export class DonoLinkLink {
   async removeKey(): Promise<void> {
     this.generation++;
     try {
-      await this.deps.removeFile();
+      await this.serial(() => this.deps.removeFile());
     } catch {
       this.deps.log.warn('donolink: could not remove secrets file');
     }
@@ -220,7 +235,10 @@ export class DonoLinkLink {
     }
     if (changed) {
       try {
-        await this.deps.secrets.save(fresh);
+        await this.serial(async () => {
+          // A removal or newer save may have happened while this waited in line.
+          if (gen === this.generation) await this.deps.secrets.save(fresh);
+        });
       } catch {
         this.deps.log.warn('donolink: could not refresh stored key details');
       }
