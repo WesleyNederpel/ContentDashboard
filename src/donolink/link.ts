@@ -1,6 +1,8 @@
 import { getMe, DonoLinkError, type DonoLinkMe } from './client.ts';
 import type { Logger } from '../log.ts';
 import type { SecretStore } from '../twitch/secrets.ts';
+import type { Store } from '../db/store.ts';
+import { WATERMARK_KEY } from './poller.ts';
 
 export interface DonoLinkSecrets {
   key: string;
@@ -35,9 +37,13 @@ const EXPIRY_WARN_DAYS = 14;
 const DAY_MS = 86_400_000;
 const KEY_MIN = 12;
 const KEY_MAX = 200;
+/** A /me check that stalls must not hold a save (or the hourly recheck) open. */
+const ME_TIMEOUT_MS = 10_000;
 
 interface Deps {
   secrets: SecretStore<DonoLinkSecrets>;
+  /** Where the poller keeps its watermark; a new koppeling resets it so older donations are never imported. */
+  state: Pick<Store, 'setState'>;
   fetch: typeof fetch;
   apiUrl: string;
   log: Logger;
@@ -138,7 +144,7 @@ export class DonoLinkLink {
     }
     let me: DonoLinkMe;
     try {
-      me = await getMe({ fetch: this.deps.fetch, apiUrl: this.deps.apiUrl }, key);
+      me = await getMe(this.meClient(), key);
     } catch (e) {
       const kind = e instanceof DonoLinkError ? e.kind : 'network';
       this.deps.log.warn('donolink: key check failed', { kind });
@@ -158,6 +164,8 @@ export class DonoLinkLink {
       return { ok: false, status: 502, error: 'Sleutel kon niet worden opgeslagen.' };
     }
     this.generation++;
+    // A new koppeling (no key before, also after a removal): only donations from now on count. Replacing a key keeps it.
+    if (this.current === null) this.deps.state.setState(WATERMARK_KEY, this.deps.now().toISOString());
     this.current = secrets;
     this.missingScopes = [];
     this._state = this.okState();
@@ -206,7 +214,7 @@ export class DonoLinkLink {
   private async check(key: string, gen: number): Promise<void> {
     let me: DonoLinkMe;
     try {
-      me = await getMe({ fetch: this.deps.fetch, apiUrl: this.deps.apiUrl }, key);
+      me = await getMe(this.meClient(), key);
     } catch (e) {
       if (gen !== this.generation) return;
       const kind = e instanceof DonoLinkError ? e.kind : 'network';
@@ -243,6 +251,10 @@ export class DonoLinkLink {
         this.deps.log.warn('donolink: could not refresh stored key details');
       }
     }
+  }
+
+  private meClient() {
+    return { fetch: this.deps.fetch, apiUrl: this.deps.apiUrl, signal: AbortSignal.timeout(ME_TIMEOUT_MS) };
   }
 
   private daysLeft(): number | null {

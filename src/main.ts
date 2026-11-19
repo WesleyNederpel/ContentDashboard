@@ -85,6 +85,7 @@ const youtubeChat = new YouTubeChat({
 // DonoLink has its own donolink.bin; like the others, it is only read by link.init() after startup.
 const donolinkLink = new DonoLinkLink({
   secrets: new SecretStore<DonoLinkSecrets>(config.donolinkSecretsPath, dpapiProtector),
+  state: store,
   fetch,
   apiUrl: config.donolinkApiUrl,
   log,

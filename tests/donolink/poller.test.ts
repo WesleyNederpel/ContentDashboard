@@ -127,7 +127,7 @@ test('storeDonation stores a new EUR donation in an implicit session with the do
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
   const d = donation();
-  assert.equal(storeDonation(store, sessions, d), 'stored');
+  assert.equal(storeDonation(store, sessions, d, START), 'stored');
   const open = store.getOpenSession()!;
   assert.equal(open.origin, 'implicit');
   assert.equal(open.startedAt.toISOString(), d.occurredAt.toISOString());
@@ -150,7 +150,7 @@ test('storeDonation uses the open session and stores an anonymous donor as null'
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
   const id = sessions.onStreamOnline(new Date('2026-11-19T19:00:00Z'), START);
-  assert.equal(storeDonation(store, sessions, donation({ name: null })), 'stored');
+  assert.equal(storeDonation(store, sessions, donation({ name: null }), START), 'stored');
   const events = store.events(id);
   assert.equal(events.length, 1);
   assert.equal(events[0]!.user, null);
@@ -159,14 +159,14 @@ test('storeDonation uses the open session and stores an anonymous donor as null'
 test('storeDonation: same id again updates the refund or is unchanged, and never opens a session', () => {
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
-  assert.equal(storeDonation(store, sessions, donation()), 'stored');
+  assert.equal(storeDonation(store, sessions, donation(), START), 'stored');
   const first = store.getOpenSession()!;
   sessions.onStreamOffline(new Date('2026-11-19T21:00:00Z'));
   assert.equal(store.getOpenSession(), null);
 
-  assert.equal(storeDonation(store, sessions, donation({ refundedCents: 200 })), 'refund_updated');
+  assert.equal(storeDonation(store, sessions, donation({ refundedCents: 200 }), START), 'refund_updated');
   assert.equal(store.events(first.id)[0]!.refundedCents, 200);
-  assert.equal(storeDonation(store, sessions, donation({ refundedCents: 200 })), 'unchanged');
+  assert.equal(storeDonation(store, sessions, donation({ refundedCents: 200 }), START), 'unchanged');
   assert.equal(store.getOpenSession(), null);
   assert.equal(store.events(first.id).length, 1);
 });
@@ -174,8 +174,8 @@ test('storeDonation: same id again updates the refund or is unchanged, and never
 test('storeDonation skips non-EUR donations without marking them seen', () => {
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
-  assert.equal(storeDonation(store, sessions, donation({ currency: 'USD' })), 'skipped_currency');
-  assert.equal(storeDonation(store, sessions, donation({ currency: null })), 'skipped_currency');
+  assert.equal(storeDonation(store, sessions, donation({ currency: 'USD' }), START), 'skipped_currency');
+  assert.equal(storeDonation(store, sessions, donation({ currency: null }), START), 'skipped_currency');
   assert.equal(store.getOpenSession(), null);
   assert.equal(store.markSeen('donolink', 'act_1', START), true);
 });
@@ -192,9 +192,9 @@ test('storeDonation: a failed insert leaves nothing seen, so the next poll store
     }
     return real(e);
   };
-  assert.throws(() => storeDonation(store, sessions, donation()), /disk full/);
+  assert.throws(() => storeDonation(store, sessions, donation(), START), /disk full/);
   assert.equal(store.getOpenSession(), null);
-  assert.equal(storeDonation(store, sessions, donation()), 'stored');
+  assert.equal(storeDonation(store, sessions, donation(), START), 'stored');
   assert.equal(store.events(store.getOpenSession()!.id).length, 1);
 });
 
@@ -202,7 +202,42 @@ test('storeDonation returns unchanged when the event row already exists', () => 
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
   store.insertEvent = () => false;
-  assert.equal(storeDonation(store, sessions, donation()), 'unchanged');
+  assert.equal(storeDonation(store, sessions, donation(), START), 'unchanged');
+});
+
+test('storeDonation: a donation from before the open session (minus 30 min) is seen but not stored', () => {
+  const store = Store.open(':memory:');
+  const sessions = new SessionManager(store);
+  const id = sessions.onStreamOnline(new Date('2026-11-19T19:00:00Z'), START);
+  const stale = donation({ occurredAt: new Date('2026-11-19T18:29:59Z') });
+  assert.equal(storeDonation(store, sessions, stale, START), 'skipped_stale');
+  assert.equal(store.events(id).length, 0);
+  assert.equal(store.markSeen('donolink', 'act_1', stale.occurredAt), false, 'marked seen');
+  assert.equal(storeDonation(store, sessions, stale, START), 'unchanged');
+  // Still inside the 30 min before the session start: counts.
+  assert.equal(storeDonation(store, sessions, donation({ id: 'act_2', occurredAt: new Date('2026-11-19T18:31:00Z') }), START), 'stored');
+  assert.equal(store.events(id).length, 1);
+});
+
+test('storeDonation: without a session, a donation older than 30 min is seen but opens no session', () => {
+  const store = Store.open(':memory:');
+  const sessions = new SessionManager(store);
+  const stale = donation({ occurredAt: new Date('2026-11-18T22:00:00Z') });
+  assert.equal(storeDonation(store, sessions, stale, START), 'skipped_stale');
+  assert.equal(store.getOpenSession(), null);
+  assert.equal(store.markSeen('donolink', 'act_1', stale.occurredAt), false, 'marked seen');
+});
+
+test('storeDonation: a donation a few minutes before going live still counts for that stream', () => {
+  const store = Store.open(':memory:');
+  const sessions = new SessionManager(store);
+  const now = new Date('2026-11-19T19:55:00Z');
+  assert.equal(storeDonation(store, sessions, donation({ occurredAt: new Date('2026-11-19T19:50:00Z') }), now), 'stored');
+  const implicit = store.getOpenSession()!;
+  assert.equal(implicit.origin, 'implicit');
+  const id = sessions.onStreamOnline(START, START);
+  assert.equal(id, implicit.id);
+  assert.equal(store.events(id).length, 1);
 });
 
 // tick
@@ -245,6 +280,20 @@ test('tick keeps an existing later watermark when older items come back', async 
   assert.equal(store.getState(WATERMARK_KEY), '2026-11-19T20:10:00.000Z');
 });
 
+test('tick after a long offline gap advances the watermark but stores no stale backlog', async () => {
+  const store = Store.open(':memory:');
+  store.setState(WATERMARK_KEY, '2026-11-18T20:00:00.000Z');
+  const { poller } = setup(
+    () => page([item('old', '2026-11-18T21:00:00.000Z'), item('new', '2026-11-19T19:58:00.000Z')]),
+    { store },
+  );
+  await poller.tick(false);
+  assert.equal(store.getState(WATERMARK_KEY), '2026-11-19T19:58:00.000Z');
+  const open = store.getOpenSession()!;
+  assert.equal(open.startedAt.toISOString(), '2026-11-19T19:58:00.000Z');
+  assert.deepEqual(store.events(open.id).map((e) => e.externalId), ['new']);
+});
+
 test('tick(true) with an open session also reads the session window and applies refunds', async () => {
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
@@ -257,7 +306,7 @@ test('tick(true) with an open session also reads the session window and applies 
         : page([]),
     { store },
   );
-  storeDonation(store, sessions, donation({ id: 'old', occurredAt: new Date('2026-11-19T19:30:00Z') }));
+  storeDonation(store, sessions, donation({ id: 'old', occurredAt: new Date('2026-11-19T19:30:00Z') }), START);
   await poller.tick(true);
   assert.deepEqual(
     calls.map((c) => c.since),

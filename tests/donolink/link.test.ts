@@ -7,6 +7,7 @@ import { DonoLinkLink, REQUIRED_SCOPES, type DonoLinkSecrets } from '../../src/d
 import { DonoLinkError } from '../../src/donolink/client.ts';
 import { SecretStore, type Protector } from '../../src/twitch/secrets.ts';
 import type { Logger } from '../../src/log.ts';
+import { WATERMARK_KEY } from '../../src/donolink/poller.ts';
 
 const KEY = 'dl_live_abc123def456ghi';
 const NOW = new Date('2026-11-19T12:00:00.000Z');
@@ -46,10 +47,10 @@ function setup(initial: MeOpts = {}, opts: { removeFails?: boolean } = {}) {
   const path = join(dir, 'donolink.bin');
   const store = new SecretStore<DonoLinkSecrets>(path, protector);
   const next: { me: MeOpts } = { me: initial };
-  const sent: { url: string; auth: string | null }[] = [];
+  const sent: { url: string; auth: string | null; signal: AbortSignal | null }[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     const headers = init?.headers as Record<string, string> | undefined;
-    sent.push({ url: String(url), auth: headers?.authorization ?? null });
+    sent.push({ url: String(url), auth: headers?.authorization ?? null, signal: init?.signal ?? null });
     if (next.me.throws) throw new TypeError('down');
     return meResponse(next.me);
   }) as unknown as typeof fetch;
@@ -57,8 +58,10 @@ function setup(initial: MeOpts = {}, opts: { removeFails?: boolean } = {}) {
   const push = (m: string, meta?: Record<string, unknown>) => lines.push(m + (meta ? JSON.stringify(meta) : ''));
   const log: Logger = { info: push, warn: push, error: push };
   let removed = 0;
+  const state = new Map<string, string>();
   const link = new DonoLinkLink({
     secrets: store,
+    state: { setState: (k: string, v: string) => void state.set(k, v) },
     fetch: fetchFn,
     apiUrl: 'https://x.test/api/v1',
     log,
@@ -69,7 +72,7 @@ function setup(initial: MeOpts = {}, opts: { removeFails?: boolean } = {}) {
     },
   });
   return {
-    link, store, next, sent, lines, path, push,
+    link, store, next, sent, lines, path, push, state,
     removed: () => removed,
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
@@ -146,6 +149,51 @@ test('failed saveKey leaves a working connection untouched', async () => {
   } finally { t.cleanup(); }
 });
 
+test('saveKey without a previous key resets the watermark to now (a re-link imports nothing older)', async () => {
+  const t = setup();
+  try {
+    t.state.set(WATERMARK_KEY, '2026-11-01T00:00:00.000Z');
+    await t.link.saveKey(KEY);
+    assert.equal(t.state.get(WATERMARK_KEY), NOW.toISOString());
+    t.state.set(WATERMARK_KEY, '2026-11-19T11:00:00.000Z');
+    await t.link.removeKey();
+    await t.link.saveKey(KEY);
+    assert.equal(t.state.get(WATERMARK_KEY), NOW.toISOString(), 're-link after removal');
+  } finally { t.cleanup(); }
+});
+
+test('replacing a stored key keeps the watermark', async () => {
+  const t = setup();
+  try {
+    await t.link.saveKey(KEY);
+    t.state.set(WATERMARK_KEY, '2026-11-19T11:30:00.000Z');
+    assert.deepEqual(await t.link.saveKey('dl_live_otherkey000000'), { ok: true });
+    assert.equal(t.state.get(WATERMARK_KEY), '2026-11-19T11:30:00.000Z');
+  } finally { t.cleanup(); }
+});
+
+test('a failed saveKey does not touch the watermark', async () => {
+  const t = setup({ status: 401 });
+  try {
+    t.state.set(WATERMARK_KEY, '2026-11-01T00:00:00.000Z');
+    await t.link.saveKey(KEY);
+    assert.equal(t.state.get(WATERMARK_KEY), '2026-11-01T00:00:00.000Z');
+  } finally { t.cleanup(); }
+});
+
+test('every /me request carries a timeout signal (saveKey and recheck)', async () => {
+  const t = setup();
+  try {
+    await t.link.saveKey(KEY);
+    await t.link.recheck();
+    assert.equal(t.sent.length, 2);
+    for (const s of t.sent) {
+      assert.ok(s.signal instanceof AbortSignal, 'signal passed');
+      assert.equal(s.signal.aborted, false);
+    }
+  } finally { t.cleanup(); }
+});
+
 test('expiry within 14 days is expiring, beyond is connected', async () => {
   const exp = new Date(NOW.getTime() + 10 * DAY + 3600_000);
   const t = setup({ expiresAt: exp });
@@ -196,6 +244,7 @@ test('init exposes checking before /me answers', async () => {
     let release: (r: Response) => void = () => {};
     const link = new DonoLinkLink({
       secrets: store,
+      state: { setState() {} },
       fetch: (() => new Promise<Response>((res) => { release = res; })) as unknown as typeof fetch,
       apiUrl: 'https://x.test',
       log: { info() {}, warn() {}, error() {} },
@@ -249,7 +298,7 @@ test('init with an unreadable secrets file is error, warns once, never throws', 
     const bad = new SecretStore<DonoLinkSecrets>(t.path, { ...protector, unprotect: async () => { throw new Error('nope'); } });
     await t.store.save(stored());
     const link = new DonoLinkLink({
-      secrets: bad, fetch: (async () => meResponse({})) as unknown as typeof fetch, apiUrl: 'https://x.test',
+      secrets: bad, state: { setState() {} }, fetch: (async () => meResponse({})) as unknown as typeof fetch, apiUrl: 'https://x.test',
       log: { info: (m) => t.push(m), warn: (m) => t.push(m), error: (m) => t.push(m) },
       now: () => NOW, removeFile: async () => {},
     });
@@ -366,6 +415,7 @@ test('removeKey during a pending refresh save never resurrects the file', async 
     let name = 'Streamer';
     const link = new DonoLinkLink({
       secrets: store,
+      state: { setState() {} },
       fetch: (async () => meResponse({ displayName: name })) as unknown as typeof fetch,
       apiUrl: 'https://x.test',
       log: { info() {}, warn() {}, error() {} },

@@ -1,5 +1,5 @@
 import type { Store } from '../db/store.ts';
-import type { SessionManager } from '../domain/sessions.ts';
+import { IMPLICIT_PROMOTE_MS, type SessionManager } from '../domain/sessions.ts';
 import type { Logger } from '../log.ts';
 import { listDonations, DonoLinkError, type DonoLinkDonation } from './client.ts';
 import type { DonoLinkLink } from './link.ts';
@@ -13,10 +13,14 @@ const DEFAULT_REFRESH_BUDGET_MS = 1500;
 /** A stalled request must not hold the poller (and every refresh) for minutes. */
 const TICK_TIMEOUT_MS = 10_000;
 
-export type StoreResult = 'stored' | 'refund_updated' | 'unchanged' | 'skipped_currency';
+export type StoreResult = 'stored' | 'refund_updated' | 'unchanged' | 'skipped_currency' | 'skipped_stale';
 
-/** Stores one donation; returns what happened. Non-EUR is skipped. */
-export function storeDonation(store: Store, sessions: SessionManager, d: DonoLinkDonation): StoreResult {
+/**
+ * Stores one donation; returns what happened. Non-EUR is skipped. A new donation older than the open
+ * session's start minus 30 min (or, without a session, older than now minus 30 min) is backlog from
+ * while the app was offline: it is marked seen but belongs to no session.
+ */
+export function storeDonation(store: Store, sessions: SessionManager, d: DonoLinkDonation, now: Date): StoreResult {
   if (d.currency !== 'EUR') return 'skipped_currency';
   const name = d.name?.trim();
   const user = name ? { id: `donolink:${name.toLowerCase()}`, login: name.toLowerCase(), name } : null;
@@ -26,6 +30,9 @@ export function storeDonation(store: Store, sessions: SessionManager, d: DonoLin
     if (!store.markSeen('donolink', d.id, d.occurredAt)) {
       return store.updateRefund('donolink', d.id, d.refundedCents) ? 'refund_updated' : 'unchanged';
     }
+    const open = store.getOpenSession();
+    const anchor = open ? open.startedAt : now;
+    if (d.occurredAt.getTime() < anchor.getTime() - IMPLICIT_PROMOTE_MS) return 'skipped_stale';
     const inserted = store.insertEvent({
       sessionId: sessions.sessionForPaid(d.occurredAt),
       source: 'donolink',
@@ -211,7 +218,7 @@ export class DonoLinkPoller {
 
       let latest = since.getTime();
       for (const d of donations) {
-        if (storeDonation(store, sessions, d) === 'skipped_currency' && !this.warnedCurrency.has(d.id)) {
+        if (storeDonation(store, sessions, d, this.deps.now()) === 'skipped_currency' && !this.warnedCurrency.has(d.id)) {
           this.warnedCurrency.add(d.id);
           log.warn('donolink: skipped non-EUR donation');
         }
