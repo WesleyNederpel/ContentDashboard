@@ -114,9 +114,12 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
     });
     const enabledField = field('aan', enabled, 'field inline');
 
-    // Nieuwe volgers shows everyone, so it has no Aantal field (the flex row stays aligned without it).
-    let limitField: HTMLElement | null = null;
-    if (s.key !== 'followers') {
+    // Nieuwe volgers shows everyone, so it has no Aantal field; an empty placeholder keeps the Titel input aligned.
+    let limitField: HTMLElement;
+    if (s.key === 'followers') {
+      limitField = el('div', 'field narrow');
+      limitField.setAttribute('aria-hidden', 'true');
+    } else {
       const limit = el('input');
       limit.type = 'number';
       limit.min = '1';
@@ -132,7 +135,7 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
     const title = textInput(s.title, (v) => { s.title = v; }, 60);
     const titleField = field('Titel', title, 'field grow', sectionLabel(s.key));
 
-    row.append(handle, name, enabledField, ...(limitField ? [limitField] : []), titleField);
+    row.append(handle, name, enabledField, limitField, titleField);
     return row;
   }
 

@@ -38,8 +38,6 @@ function parseItem(raw: unknown): Follower | null {
 /** Followers with since <= followed_at (<= until when given), newest first. Never throws; [] on any failure. */
 export async function fetchFollowers(deps: FollowersDeps, since: Date, until: Date | null): Promise<Follower[]> {
   const { auth, log, helixUrl } = deps;
-  if (!auth.hasScope(OPTIONAL_SCOPES[0])) return [];
-
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxPages = deps.maxPages ?? DEFAULT_MAX_PAGES;
   const controller = new AbortController();
@@ -67,9 +65,13 @@ export async function fetchFollowers(deps: FollowersDeps, since: Date, until: Da
     try {
       token = await auth.accessToken();
     } catch (e) {
+      // The budget already logged its own warning; do not add a second one.
+      if (signal.aborted) return [];
       log.warn('followers: no access token', { error: e instanceof Error ? e.name : 'unknown' });
       return [];
     }
+    // Checked after accessToken(): recovering from an error state revalidates and refreshes the scopes.
+    if (!auth.hasScope(OPTIONAL_SCOPES[0])) return [];
     const headers = { authorization: `Bearer ${token}`, 'client-id': clientId };
     const base = `${helixUrl}/channels/followers?broadcaster_id=${encodeURIComponent(userId)}&first=100`;
     const seen = new Set<string>();
@@ -77,6 +79,7 @@ export async function fetchFollowers(deps: FollowersDeps, since: Date, until: Da
     let cursor: string | undefined;
 
     for (let pageNo = 0; pageNo < maxPages; pageNo++) {
+      signal.throwIfAborted();
       const url = cursor ? `${base}&after=${encodeURIComponent(cursor)}` : base;
       const res = await deps.fetch(url, { headers, signal });
       if (!res.ok) throw new HttpStatusError(res.status);

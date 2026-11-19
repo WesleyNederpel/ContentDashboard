@@ -872,6 +872,18 @@ test('GET /api/credits still answers 200 with the other sections when deps.follo
   assert.ok(!t.lines.some((l) => l.includes('viewer-secret')));
 });
 
+test('GET /api/credits does not call deps.followers when the followers section is off', async () => {
+  let n = 0;
+  const t = await setup({}, null, async () => (n++, [FOLLOWER]));
+  const settings = JSON.parse((await get(t.port, '/api/settings')).body);
+  for (const s of settings.sections) if (s.key === 'followers') s.enabled = false;
+  assert.equal((await send(t.port, 'PUT', '/api/settings', JSON.stringify(settings))).status, 200);
+  t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  const res = await get(t.port, '/api/credits');
+  assert.equal(res.status, 200);
+  assert.equal(n, 0);
+});
+
 test('GET /api/credits without a session never calls deps.followers', async () => {
   let n = 0;
   const t = await setup({}, null, async () => (n++, [FOLLOWER]));

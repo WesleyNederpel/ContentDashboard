@@ -134,8 +134,10 @@ export function createApp(deps: AppDeps): Server {
   async function credits() {
     const at = now();
     const session = selectSnapshotSession(store, at);
+    const settings = loadSettings(store);
     let followers: Follower[] = [];
-    if (session) {
+    const followersOn = settings.sections.some((s) => s.key === 'followers' && s.enabled);
+    if (session && followersOn) {
       try {
         followers = await fetchFollowers(session.startedAt, session.endedAt);
       } catch (e) {
@@ -146,7 +148,7 @@ export function createApp(deps: AppDeps): Server {
       session,
       chat: session ? store.chatCounts(session.id) : [],
       events: session ? store.events(session.id) : [],
-      settings: loadSettings(store),
+      settings,
       ownLogin: auth.login ?? config.ownLogin,
       now: at,
       followers,

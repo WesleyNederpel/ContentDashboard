@@ -107,6 +107,30 @@ test('without the followers scope it returns [] and makes no request', async () 
   assert.equal(warns.length, 0);
 });
 
+test('the scope is checked after token recovery refreshed it', async () => {
+  const { deps, calls, warns } = setup(() => page([item('1', '2026-11-19T22:00:00Z')]));
+  let scoped = false;
+  deps.auth = {
+    ...deps.auth,
+    hasScope: () => scoped,
+    accessToken: async () => { scoped = true; return 'tok'; },
+  };
+  assert.equal((await fetchFollowers(deps, SINCE, null)).length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(warns.length, 0);
+});
+
+test('an accessToken that rejects after the budget ran out adds no second warning', async () => {
+  const { deps, warns } = setup(() => page([]), { timeoutMs: 20 });
+  deps.auth = {
+    ...deps.auth,
+    accessToken: () => new Promise<string>((_res, rej) => setTimeout(() => rej(new Error('late')), 60)),
+  };
+  assert.deepEqual(await fetchFollowers(deps, SINCE, null), []);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(warns.length, 1);
+});
+
 test('no token returns [] with one warning and no request', async () => {
   const { deps, calls, warns } = setup(() => page([]));
   deps.auth = { ...deps.auth, accessToken: async () => { throw new Error('nope'); } };
@@ -137,6 +161,7 @@ test('a fetch that outlasts the time budget is aborted and returns []', async ()
   assert.deepEqual(await fetchFollowers(deps, SINCE, null), []);
   assert.ok(Date.now() - t0 < 500);
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].signal?.aborted, true);
   assert.equal(warns.length, 1);
 });
 
