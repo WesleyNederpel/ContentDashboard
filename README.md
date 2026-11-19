@@ -41,7 +41,7 @@ Open <http://127.0.0.1:4790/paneel> om de app te beheren. Het paneel heeft vijf 
 - **Credits**: sleep de secties in een andere volgorde, zet ze aan of uit en stel het aantal en de titel per sectie in. Ook de openings- en sluitingsteksten, de Giftsub-ontvangers in de Subs-lijst en extra uitgesloten accounts stel je hier in.
 - **Vormgeving**: accentkleur, scrolsnelheid, breedte van de kolom, kant van het scherm (links of rechts), donkerte van de achtergrond en ruimte tussen secties, met een voorbeeld dat direct meebeweegt.
 - **Gegevens**: bekijk de sessies en de credits die getoond zijn, sluit de huidige sessie af of start een nieuwe.
-- **Testen**: een voorbeeld met testgegevens en je opgeslagen instellingen. "Speel af in OBS" speelt de testcredits over je scene, maar alleen als `Ending` live in Program staat en OBS niet streamt. Testgegevens worden nooit bewaard.
+- **Testen**: een voorbeeld met testgegevens en je opgeslagen instellingen. "Speel af in OBS" speelt de testcredits over je scene, maar alleen als `Ending` live in Program staat en OBS niet streamt. Testgegevens komen nooit in je echte credits.
 
 Instellingen gelden vanaf de volgende keer dat de credits starten; een draaiende overlay verandert niet.
 
@@ -61,7 +61,7 @@ Eén pagina `/chat` voor alle chatbronnen (Twitch en YouTube). Parameters in de 
 | Parameter | Betekenis | Standaard |
 |---|---|---|
 | `size` | Lettergrootte in px; badges, emotes en iconen schalen mee | 30 |
-| `bg` | Dekking van de zwarte achtergrond, 0–1 | 0 |
+| `bg` | Dekking van de zwarte achtergrond, 0-1 | 0 |
 
 | Bron | Scenes | URL | Afmeting |
 |---|---|---|---|

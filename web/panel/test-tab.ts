@@ -113,7 +113,7 @@ export function showTest(root: HTMLElement, token: number, current: () => number
 
   root.replaceChildren(
     el('h2', undefined, 'Testen'),
-    el('p', 'muted', 'Het voorbeeld gebruikt je opgeslagen instellingen met testgegevens. Er wordt niets bewaard.'),
+    el('p', 'muted', 'Het voorbeeld gebruikt je opgeslagen instellingen met testgegevens. Testgegevens komen nooit in je echte credits.'),
     previewBox,
     previewError,
     replay,
