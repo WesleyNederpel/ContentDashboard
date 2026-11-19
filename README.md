@@ -18,6 +18,15 @@ Zolang de OAuth-app de status Testing heeft, verloopt de refresh token na 7 dage
 
 YouTube-chat werkt alleen zolang er een Twitch-streamsessie open is; de app zoekt elke 60 s naar een actieve uitzending. Het kost ongeveer 5.400 quotumeenheden per stream van 3 uur (`liveChatMessages.list`; standaard dagquotum 10.000). Is het dagquotum op, dan pauzeert de YouTube-chat tot de volgende dag. Twitch gaat gewoon door.
 
+## DonoLink koppelen (voor donateurs)
+
+1. Maak op <https://donolink.nl/dashboard/settings> een API-sleutel met de rechten `activity:read` en `donations:read`.
+2. Open het paneel, tab **Status**, en plak de sleutel bij de rij DonoLink in het veld "API-sleutel". Klik op "Opslaan". De sleutel wordt nooit teruggetoond: het paneel laat alleen het begin van de sleutel zien, gevolgd door `…`. Met "Verwijderen" haal je de sleutel weer weg.
+3. Zet in de tab **Credits** de sectie "Donateurs (DonoLink)" aan.
+4. Wil je de donateurs in het voorbeeld zien, klik dan in de tab **Testen** één keer op "Nieuwe testgegevens". Een testsessie van vóór deze koppeling bevat nog geen donateurs.
+
+De sleutel verloopt na een tijd. Het paneel toont de verloopdatum en waarschuwt 14 dagen van tevoren; maak dan een nieuwe sleutel en plak die op dezelfde plek. Alleen donaties in euro tellen mee; donaties in een andere valuta worden overgeslagen.
+
 ## Installeren
 
 ```
