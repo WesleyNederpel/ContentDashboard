@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, moveItem, originLabel, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
@@ -149,4 +149,14 @@ test('sessionLine formats closed and open sessions with nl-NL numbers and no —
   const open = sessionLine({ ...base, endedAt: null });
   assert.equal(open, 'do 19 nov 20:00 - nu · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits');
   assert.doesNotMatch(closed + open, /[—–]/);
+});
+
+test('playMessage for ok, for each reason with a message, and without a message', () => {
+  assert.equal(playMessage({ ok: true }), 'De testcredits spelen nu af in OBS.');
+  const reasons = ['live', 'noOverlay', 'notActive', 'busy', 'streaming', 'timeout'] as const;
+  for (const reason of reasons) {
+    assert.equal(playMessage({ ok: false, reason, message: `Bericht ${reason}` }), `Bericht ${reason}`);
+  }
+  assert.equal(playMessage({ ok: false, reason: 'timeout' }), 'Afspelen mislukt.');
+  assert.equal(playMessage({ ok: false }), 'Afspelen mislukt.');
 });

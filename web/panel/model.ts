@@ -1,4 +1,5 @@
 import { normalizeLogin, type SectionKey } from '../../src/domain/settings.ts';
+import type { PlayFailure } from '../../src/server/play.ts';
 import type { AppStatus } from '../../src/status.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
@@ -148,4 +149,10 @@ export function sessionLine(s: SessionSummary): string {
     `${n(s.giftsubs)} Giftsubs`,
     `${n(s.bits)} Bits`,
   ].join(' · ');
+}
+
+/** Result text of "Speel af in OBS": the server's own message on failure. */
+export function playMessage(r: { ok: boolean; reason?: PlayFailure; message?: string }): string {
+  if (r.ok) return 'De testcredits spelen nu af in OBS.';
+  return r.message || 'Afspelen mislukt.';
 }

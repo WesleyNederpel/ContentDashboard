@@ -4,6 +4,7 @@ import { getJson } from './api.ts';
 import { showCredits } from './credits-tab.ts';
 import { showData } from './data-tab.ts';
 import { showStyle } from './style-tab.ts';
+import { showTest } from './test-tab.ts';
 import { TABS, TAB_LABELS, connectLabel, formatDateTime, tabFromHash, twitchLabel, youtubeLabel, type TabId } from './model.ts';
 
 type StatusPayload = AppStatus & { session: SessionSummary | null };
@@ -124,11 +125,6 @@ function showStatus(): void {
   void tick();
 }
 
-function showPlaceholder(id: TabId): void {
-  generation += 1;
-  view.replaceChildren(el('h2', undefined, TAB_LABELS[id]), el('p', 'muted', 'Dit tabblad komt binnenkort.'));
-}
-
 function route(): void {
   const id = tabFromHash(location.hash);
   stopPolling();
@@ -137,7 +133,7 @@ function route(): void {
   else if (id === 'credits') showCredits(view, ++generation, () => generation);
   else if (id === 'vormgeving') showStyle(view, ++generation, () => generation);
   else if (id === 'gegevens') showData(view, ++generation, () => generation);
-  else showPlaceholder(id);
+  else showTest(view, ++generation, () => generation);
 }
 
 window.addEventListener('hashchange', route);
