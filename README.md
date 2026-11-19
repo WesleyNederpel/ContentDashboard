@@ -110,8 +110,7 @@ npm run build:web
 Start daarna de app opnieuw:
 
 ```
-powershell -ExecutionPolicy Bypass -File scripts
-estart-autostart.ps1
+powershell -ExecutionPolicy Bypass -File scripts\restart-autostart.ps1
 ```
 
 Of meld je af en weer aan. De taak in Taakplanner beëindigen werkt niet: dat stopt alleen het `conhost.exe`-proces van de taak, terwijl de supervisor en de app blijven draaien. Een nieuwe run wacht dan op de bezette poort. Het script stopt de supervisor en de app zelf en start de taak opnieuw.
