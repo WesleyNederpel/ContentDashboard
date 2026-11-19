@@ -131,6 +131,7 @@ h3 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.75rem; }
 .field input:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .field input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; }
 .hint { color: var(--muted); font-size: 0.85rem; margin: 0.2rem 0 0; }
+.hint a, .hint a:visited { color: var(--accent); }
 .text-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 #view > .field { margin-top: 1rem; }
 .errors { color: var(--bad); margin: 1.5rem 0 0; padding-left: 1.25rem; }
