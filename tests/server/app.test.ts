@@ -14,6 +14,7 @@ import { ChatHub } from '../../src/chat/hub.ts';
 import type { ChatMessage } from '../../src/chat/types.ts';
 import { SessionManager } from '../../src/domain/sessions.ts';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings.ts';
+import type { Follower } from '../../src/domain/types.ts';
 import { createApp } from '../../src/server/app.ts';
 import type { AppStatus } from '../../src/status.ts';
 import { AuthError, type TwitchAuth } from '../../src/twitch/auth.ts';
@@ -28,7 +29,11 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Partial<Record<string, unknown>> | null = null) {
+async function setup(
+  authOver: Partial<Record<string, unknown>> = {},
+  ytOver: Partial<Record<string, unknown>> | null = null,
+  followers?: (since: Date, until: Date | null) => Promise<Follower[]>,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'app-test-'));
   const webRoot = join(dir, 'web');
   mkdirSync(webRoot);
@@ -73,6 +78,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
     userId: '1001',
     clientId: CLIENT_ID,
     accessToken: async () => ACCESS,
+    hasScope: () => false,
     loginUrl: () => 'https://id.test/oauth2/authorize?client_id=x&state=abc',
     handleCallback: async (p: URLSearchParams) =>
       p.get('code') === 'good' ? { ok: true, login: 'wesleynederpel' } : { ok: false, reason: 'Twitch weigerde <b>de</b> inlogpoging.' },
@@ -91,6 +97,7 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
     onTwitchLogin: () => void logins++,
     youtubeAuth: youtubeAuth as unknown as YouTubeAuth | undefined,
     onYouTubeLogin: () => void ytLogins++,
+    ...(followers ? { followers } : {}),
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -198,6 +205,7 @@ test('GET /api/status returns AppStatus plus session summary', async () => {
     overlayClients: 0,
     chatClients: 0,
     youtube: 'idle',
+    twitchFollowers: false,
     session: null,
   });
 
@@ -818,4 +826,74 @@ test('an overlay socket that answers notActive gives 409 with the Dutch message'
   assert.equal(res.status, 409);
   assert.deepEqual(JSON.parse(res.body), { ok: false, reason: 'notActive', message: 'Zet eerst de scene Ending live in Program.' });
   ov.close();
+});
+
+const FOLLOWER: Follower = { userId: '3003', login: 'nieuwe', name: 'Nieuwe', followedAt: new Date('2026-11-18T20:30:00Z') };
+
+test('GET /api/credits shows followers from deps.followers and stores them in the snapshot', async () => {
+  const calls: Array<[Date, Date | null]> = [];
+  const t = await setup({}, null, async (since, until) => {
+    calls.push([since, until]);
+    return [FOLLOWER];
+  });
+  const started = new Date('2026-11-18T20:00:00Z');
+  t.store.openSession('stream_online', started);
+  const res = await get(t.port, '/api/credits');
+  assert.equal(res.status, 200);
+  const payload = JSON.parse(res.body);
+  const section = payload.sections.find((s: { key: string }) => s.key === 'followers');
+  assert.equal(section.rows[0].name, 'Nieuwe');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]![0].toISOString(), started.toISOString());
+  assert.equal(calls[0]![1], null);
+  const db = new DatabaseSync(t.dbPath, { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT json FROM snapshots').all() as Array<{ json: string }>;
+    assert.equal(rows.length, 1);
+    assert.deepEqual(JSON.parse(rows[0]!.json), payload);
+  } finally {
+    db.close();
+  }
+});
+
+test('GET /api/credits still answers 200 with the other sections when deps.followers rejects', async () => {
+  const t = await setup({}, null, async () => {
+    throw new TypeError('boom viewer-secret');
+  });
+  const sid = t.store.openSession('stream_online', new Date('2026-11-18T20:00:00Z'));
+  t.store.incrementChat(sid, { id: '2002', login: 'kijker', name: 'Kijker' }, new Date('2026-11-18T20:05:00Z'));
+  const res = await get(t.port, '/api/credits');
+  assert.equal(res.status, 200);
+  const payload = JSON.parse(res.body);
+  assert.equal(payload.sections.find((s: { key: string }) => s.key === 'chatters').rows[0].name, 'Kijker');
+  assert.equal(payload.sections.find((s: { key: string }) => s.key === 'followers'), undefined);
+  assert.equal(t.lines.filter((l) => l.includes('ollowers')).length, 1);
+  assert.ok(t.lines.some((l) => l.includes('TypeError')));
+  assert.ok(!t.lines.some((l) => l.includes('viewer-secret')));
+});
+
+test('GET /api/credits without a session never calls deps.followers', async () => {
+  let n = 0;
+  const t = await setup({}, null, async () => (n++, [FOLLOWER]));
+  assert.equal((await get(t.port, '/api/credits')).status, 200);
+  assert.equal(n, 0);
+});
+
+test('test credits and the preview use demo followers and never call deps.followers', async () => {
+  let n = 0;
+  const t = await setup({}, null, async () => (n++, [FOLLOWER]));
+  const hasFollowers = (body: string) =>
+    JSON.parse(body).sections.some((s: { key: string; rows: unknown[] }) => s.key === 'followers' && s.rows.length > 0);
+  assert.ok(hasFollowers((await get(t.port, '/api/credits?test=1')).body));
+  assert.ok(hasFollowers((await send(t.port, 'POST', '/api/preview', '{}')).body));
+  assert.equal(n, 0);
+});
+
+test('GET /api/status reports twitchFollowers from the token scopes', async () => {
+  const asked: string[] = [];
+  const t = await setup({ hasScope: (s: string) => (asked.push(s), s === 'moderator:read:followers') });
+  assert.equal(JSON.parse((await get(t.port, '/api/status')).body).twitchFollowers, true);
+  assert.deepEqual(asked, ['moderator:read:followers']);
+  const none = await setup({ hasScope: () => false });
+  assert.equal(JSON.parse((await get(none.port, '/api/status')).body).twitchFollowers, false);
 });

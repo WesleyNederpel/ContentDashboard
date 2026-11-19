@@ -9,6 +9,7 @@ import { twitchChatSink } from './chat/twitch.ts';
 import { createApp } from './server/app.ts';
 import type { AppStatus } from './status.ts';
 import { TwitchAuth } from './twitch/auth.ts';
+import { fetchFollowers } from './twitch/followers.ts';
 import { EventSubClient } from './twitch/eventsub.ts';
 import { SecretStore, dpapiProtector } from './twitch/secrets.ts';
 import { listen, startup } from './startup.ts';
@@ -86,6 +87,7 @@ const server = createApp({
   log,
   chat: chatHub,
   sessions,
+  followers: (since, until) => fetchFollowers({ auth, fetch, log, helixUrl: config.helixUrl }, since, until),
   onTwitchLogin: onAuthed,
   youtubeAuth,
   onYouTubeLogin: () => youtubeChat.start(),

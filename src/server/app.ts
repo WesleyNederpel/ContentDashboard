@@ -10,12 +10,13 @@ import { buildCredits, selectSnapshotSession } from '../domain/snapshot.ts';
 import { summarize } from '../domain/summary.ts';
 import type { SessionManager } from '../domain/sessions.ts';
 import { loadSettings, validateSettings, type CreditsSettings } from '../domain/settings.ts';
-import { createTestSession } from '../domain/testdata.ts';
+import { createTestSession, demoFollowers } from '../domain/testdata.ts';
 import { BodyError, readJson } from './body.ts';
 import { PlayCoordinator, type PlayFailure } from './play.ts';
 import type { Logger } from '../log.ts';
 import type { AppStatus } from '../status.ts';
-import { AuthError, type TwitchAuth } from '../twitch/auth.ts';
+import type { Follower } from '../domain/types.ts';
+import { AuthError, OPTIONAL_SCOPES, type TwitchAuth } from '../twitch/auth.ts';
 import type { YouTubeAuth } from '../youtube/auth.ts';
 
 export interface AppDeps {
@@ -32,6 +33,8 @@ export interface AppDeps {
   /** Called after a successful Twitch login (the app starts EventSub here). */
   onTwitchLogin?: () => void;
   youtubeAuth?: YouTubeAuth;
+  /** Follows within a session, fetched when the credits start (default: none). */
+  followers?: (since: Date, until: Date | null) => Promise<Follower[]>;
   /** Called after a successful YouTube login (the app starts the live-chat poller here). */
   onYouTubeLogin?: () => void;
 }
@@ -126,9 +129,19 @@ export function createApp(deps: AppDeps): Server {
     return state === 'needs_login' || state === 'not_configured' ? state : status.youtube;
   }
 
-  function credits() {
+  const fetchFollowers = deps.followers ?? (async () => []);
+
+  async function credits() {
     const at = now();
     const session = selectSnapshotSession(store, at);
+    let followers: Follower[] = [];
+    if (session) {
+      try {
+        followers = await fetchFollowers(session.startedAt, session.endedAt);
+      } catch (e) {
+        log.warn('Fetching followers failed', { error: errName(e) });
+      }
+    }
     const payload = buildCredits({
       session,
       chat: session ? store.chatCounts(session.id) : [],
@@ -136,6 +149,7 @@ export function createApp(deps: AppDeps): Server {
       settings: loadSettings(store),
       ownLogin: auth.login ?? config.ownLogin,
       now: at,
+      followers,
     });
     if (session) store.saveSnapshot(session.id, JSON.stringify(payload), at);
     return payload;
@@ -152,6 +166,7 @@ export function createApp(deps: AppDeps): Server {
       settings,
       ownLogin: auth.login ?? config.ownLogin,
       now: at,
+      followers: demoFollowers(session.endedAt ?? at),
     });
   }
 
@@ -320,7 +335,7 @@ export function createApp(deps: AppDeps): Server {
           }
           return sendJson(res, testCredits(loadSettings(store)));
         }
-        return sendJson(res, credits());
+        return sendJson(res, await credits());
       case '/api/status':
         return sendJson(res, {
           // Auth changes after startup (refresh, hourly validation) must show up here too.
@@ -329,6 +344,7 @@ export function createApp(deps: AppDeps): Server {
           overlayClients: status.overlayClients,
           chatClients: status.chatClients,
           youtube: youtubeStatus(),
+          twitchFollowers: auth.hasScope(OPTIONAL_SCOPES[0]),
           session: ((open) => (open ? summarize(store, open) : null))(store.getOpenSession()),
         });
       case '/auth/twitch': {
