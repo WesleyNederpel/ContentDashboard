@@ -107,6 +107,19 @@ export class Store {
     this.#db.close();
   }
 
+  /** Runs `fn` in one transaction: COMMIT when it returns, ROLLBACK (and rethrow) when it throws. Not re-entrant. */
+  transaction<T>(fn: () => T): T {
+    this.#db.exec('BEGIN');
+    try {
+      const result = fn();
+      this.#db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   openSession(origin: SessionOrigin, startedAt: Date, isTest = false): number {
     const r = this.#db
       .prepare('INSERT INTO sessions (started_at, origin, is_test) VALUES (?, ?, ?)')

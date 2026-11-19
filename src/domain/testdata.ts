@@ -64,8 +64,11 @@ export function fillDemoData(store: Store, sessionId: number, end: Date): void {
 
 /** A fresh, closed test session (is_test) with demo data. It never shows up as a real or listed session. */
 export function createTestSession(store: Store, now: Date): number {
-  const id = store.openSession('test', new Date(now.getTime() - 180 * 60_000), true);
-  fillDemoData(store, id, now);
-  store.closeSession(id, now);
-  return id;
+  // One transaction: far faster than ~760 autocommits, and a crash midway leaves no half-filled open test session.
+  return store.transaction(() => {
+    const id = store.openSession('test', new Date(now.getTime() - 180 * 60_000), true);
+    fillDemoData(store, id, now);
+    store.closeSession(id, now);
+    return id;
+  });
 }

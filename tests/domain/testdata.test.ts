@@ -39,3 +39,17 @@ test('the test data covers a long name, an emoji name, anonymous rows, a gifted 
     store.close();
   }
 });
+
+test('createTestSession is atomic: when filling throws midway no test session remains', () => {
+  const store = Store.open(':memory:');
+  try {
+    store.insertEvent = () => {
+      throw new Error('boom');
+    };
+    assert.throws(() => createTestSession(store, NOW), /boom/);
+    assert.equal(store.getLatestTestSession(), null);
+    assert.equal(store.chatCounts(1).length, 0);
+  } finally {
+    store.close();
+  }
+});
