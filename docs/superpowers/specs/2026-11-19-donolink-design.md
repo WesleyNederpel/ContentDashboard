@@ -1,6 +1,6 @@
 # DonoLink-donaties in de credits (design)
 
-Date: 2026-11-19. Status: draft, waiting for Wesley's approval. Roadmap: Fase 5.
+Date: 2026-11-19. Status: approved by Wesley. Roadmap: Fase 5.
 
 ## Why
 Wesley takes donations through DonoLink (account set up 2026-11-18, the DonoLink `Alertbox` is already in OBS). The credits are there to thank everyone who supported the stream, and donors are missing. The credits side is already built: the section `donations` (`TOP 3 DONATEURS`, off by default) and its ranking in `src/domain/snapshot.ts` (net amount = `amount - refundedCents`, anonymous donors grouped, totals <= 0 dropped, euro formatting). What is missing is getting the donations from DonoLink into the `events` table.
