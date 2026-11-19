@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, formatDateTime, moveItem, parseExcluded, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
+import type { SectionKey } from '../../src/domain/settings.ts';
 import type { AppStatus } from '../../src/status.ts';
 
 const TWITCH: AppStatus['twitch'][] = ['connected', 'connecting', 'needs_login', 'not_configured', 'error'];
@@ -88,4 +89,30 @@ test('tabFromHash maps known tabs and falls back to status', () => {
   assert.equal(tabFromHash('testen'), 'testen');
   assert.equal(tabFromHash(''), 'status');
   assert.equal(tabFromHash('#onbekend'), 'status');
+});
+
+test('moveItem moves down, up, and ignores bad indexes', () => {
+  const list = ['a', 'b', 'c', 'd'];
+  assert.deepEqual(moveItem(list, 0, 2), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(moveItem(list, 3, 1), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(list, ['a', 'b', 'c', 'd']);
+  for (const [f, t] of [[-1, 2], [0, 4], [4, 0], [1, -1], [1.5, 2]] as const) {
+    const out = moveItem(list, f, t);
+    assert.deepEqual(out, list);
+    assert.notEqual(out, list);
+  }
+  assert.deepEqual(moveItem(list, 2, 2), list);
+});
+
+test('parseExcluded normalizes @Name, commas, spaces and duplicates', () => {
+  assert.deepEqual(parseExcluded('@Foo, bar\n  BAZ \n\nfoo,,@bar'), ['foo', 'bar', 'baz']);
+  assert.deepEqual(parseExcluded(''), []);
+  assert.deepEqual(parseExcluded('a\r\nb'), ['a', 'b']);
+});
+
+test('sectionLabel covers every SectionKey', () => {
+  const keys: SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations'];
+  assert.deepEqual(keys.map(sectionLabel), [
+    'Actiefste chatters', 'Nieuwste Subs', 'Giftsub-supporters', 'Bits-donateurs', 'Donateurs (DonoLink)',
+  ]);
 });

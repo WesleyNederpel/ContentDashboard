@@ -1,3 +1,4 @@
+import { normalizeLogin, type SectionKey } from '../../src/domain/settings.ts';
 import type { AppStatus } from '../../src/status.ts';
 
 export const TABS = ['status', 'credits', 'vormgeving', 'gegevens', 'testen'] as const;
@@ -66,4 +67,36 @@ export function formatDateTime(iso: string): string {
   const p: Record<string, string> = {};
   for (const part of PARTS.formatToParts(date)) p[part.type] = part.value.replace(/\./g, '');
   return `${p.weekday} ${p.day} ${p.month} ${p.hour}:${p.minute}`;
+}
+
+/** A new array with the item at `from` moved to `to`. Out-of-range or non-integer indexes return a copy unchanged. */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const out = [...list];
+  const ok = (i: number): boolean => Number.isInteger(i) && i >= 0 && i < list.length;
+  if (!ok(from) || !ok(to) || from === to) return out;
+  const [item] = out.splice(from, 1);
+  out.splice(to, 0, item!);
+  return out;
+}
+
+/** Textarea text (one per line, commas also split) to normalized logins: no empties, no duplicates, order kept. */
+export function parseExcluded(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.split(/[\r\n,]+/)) {
+    const login = normalizeLogin(part);
+    if (login !== '' && !out.includes(login)) out.push(login);
+  }
+  return out;
+}
+
+const SECTION_LABELS: Record<SectionKey, string> = {
+  chatters: 'Actiefste chatters',
+  subs: 'Nieuwste Subs',
+  giftsubs: 'Giftsub-supporters',
+  bits: 'Bits-donateurs',
+  donations: 'Donateurs (DonoLink)',
+};
+
+export function sectionLabel(key: SectionKey): string {
+  return SECTION_LABELS[key];
 }
