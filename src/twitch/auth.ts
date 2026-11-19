@@ -3,6 +3,8 @@ import type { Logger } from '../log.ts';
 import type { SecretStore, TwitchSecrets } from './secrets.ts';
 
 export const SCOPES = ['user:read:chat', 'channel:read:subscriptions', 'bits:read'] as const;
+/** Requested at login but not required: a token without them stays valid (state ok). */
+export const OPTIONAL_SCOPES = ['moderator:read:followers'] as const;
 export const REDIRECT_URI = 'http://localhost:4790/auth/twitch/callback';
 
 export type AuthState = 'not_configured' | 'needs_login' | 'ok' | 'error';
@@ -59,6 +61,8 @@ export class TwitchAuth {
   userId: string | null = null;
   login: string | null = null;
   clientId: string | null = null;
+  /** Scopes of the current token; [] before validation. */
+  scopes: string[] = [];
   /** secrets.bin exists but cannot be decrypted or parsed; the load is retried every 5 minutes. */
   secretsUnreadable = false;
   /** True until init() has finished; the state is not meaningful yet. */
@@ -165,7 +169,7 @@ export class TwitchAuth {
       client_id: this.clientId,
       redirect_uri: REDIRECT_URI,
       response_type: 'code',
-      scope: SCOPES.join(' '),
+      scope: [...SCOPES, ...OPTIONAL_SCOPES].join(' '),
       state,
       force_verify: 'true',
     });
@@ -226,6 +230,7 @@ export class TwitchAuth {
     await this.persist();
     this.userId = info.userId;
     this.login = info.login;
+    this.scopes = info.scopes;
     this.state = 'ok';
     this.deps.log.info('Twitch login succeeded', { login: info.login });
     return { ok: true, login: info.login };
@@ -347,8 +352,13 @@ export class TwitchAuth {
   private applyValidated(info: ValidateResult): void {
     this.userId = info.userId;
     this.login = info.login;
+    this.scopes = info.scopes;
     this.expiresAtMs = this.now().getTime() + info.expiresIn * 1000;
     this.state = 'ok';
+  }
+
+  hasScope(scope: string): boolean {
+    return this.scopes.includes(scope);
   }
 
   /** POST to the token endpoint; null when Twitch rejects the request. Throws on network errors. */

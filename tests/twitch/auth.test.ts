@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SecretStore, type Protector, type TwitchSecrets } from '../../src/twitch/secrets.ts';
-import { TwitchAuth, AuthError, SCOPES, REDIRECT_URI } from '../../src/twitch/auth.ts';
+import { TwitchAuth, AuthError, SCOPES, OPTIONAL_SCOPES, REDIRECT_URI } from '../../src/twitch/auth.ts';
 import type { Logger } from '../../src/log.ts';
 
 const OAUTH = 'https://oauth.test/oauth2';
@@ -173,10 +173,42 @@ test('loginUrl contains client_id, redirect_uri, response_type, scopes, state an
     assert.equal(u.searchParams.get('client_id'), 'cid');
     assert.equal(u.searchParams.get('redirect_uri'), REDIRECT_URI);
     assert.equal(u.searchParams.get('response_type'), 'code');
-    assert.equal(u.searchParams.get('scope'), 'user:read:chat channel:read:subscriptions bits:read');
+    assert.equal(u.searchParams.get('scope'), 'user:read:chat channel:read:subscriptions bits:read moderator:read:followers');
     assert.equal(u.searchParams.get('force_verify'), 'true');
     assert.match(u.searchParams.get('state')!, /^[0-9a-f]{64}$/);
     assert.notEqual(new URL(h.auth.loginUrl()).searchParams.get('state'), u.searchParams.get('state'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a token without the optional followers scope still logs in as ok, and hasScope says false', async () => {
+  const h = harness([tokenOk('at1', 'rt1'), validateOk(10000, SCOPE_LIST)], base);
+  try {
+    await h.seed();
+    await h.auth.init();
+    assert.deepEqual(h.auth.scopes, []);
+    const state = new URL(h.auth.loginUrl()).searchParams.get('state')!;
+    const r = await h.auth.handleCallback(new URLSearchParams({ code: 'c', state }));
+    assert.equal(r.ok, true);
+    assert.equal(h.auth.state, 'ok');
+    assert.equal(h.auth.hasScope(OPTIONAL_SCOPES[0]), false);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('after validation with the followers scope, hasScope says true', async () => {
+  const h = harness([validateOk(10000, [...SCOPE_LIST, 'moderator:read:followers'])], {
+    ...base,
+    accessToken: 'at1',
+    refreshToken: 'rt1',
+  });
+  try {
+    await h.seed();
+    await h.auth.init();
+    assert.equal(h.auth.state, 'ok');
+    assert.equal(h.auth.hasScope(OPTIONAL_SCOPES[0]), true);
   } finally {
     h.cleanup();
   }
