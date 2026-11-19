@@ -8,6 +8,7 @@ import { DonoLinkPoller, storeDonation, WATERMARK_KEY } from '../../src/donolink
 const API = 'https://donolink.test/api/v1';
 const START = new Date('2026-11-19T20:00:00.000Z');
 const KEY = 'dl_test_key_123456';
+const TICK_TIMEOUT = 10_000;
 
 function donation(over: Partial<DonoLinkDonation> = {}): DonoLinkDonation {
   return {
@@ -64,10 +65,15 @@ class FakeTimers {
   delays(): number[] {
     return [...this.pending.values()].map((t) => t.ms);
   }
-  /** Runs the single pending timer. */
-  fire(): void {
-    assert.equal(this.pending.size, 1, 'exactly one timer pending');
-    const [id, t] = [...this.pending.entries()][0]!;
+  /** Only the scheduler's next timer is pending (no tick in flight). */
+  idle(): boolean {
+    return this.pending.size === 1 && !this.delays().includes(TICK_TIMEOUT);
+  }
+  /** Runs the pending timer with this delay, or the single pending timer. */
+  fire(ms?: number): void {
+    const entries = [...this.pending.entries()].filter(([, t]) => ms === undefined || t.ms === ms);
+    assert.equal(entries.length, 1, `exactly one timer to fire (${ms ?? 'any'})`);
+    const [id, t] = entries[0]!;
     this.pending.delete(id);
     t.fn();
   }
@@ -172,6 +178,31 @@ test('storeDonation skips non-EUR donations without marking them seen', () => {
   assert.equal(storeDonation(store, sessions, donation({ currency: null })), 'skipped_currency');
   assert.equal(store.getOpenSession(), null);
   assert.equal(store.markSeen('donolink', 'act_1', START), true);
+});
+
+test('storeDonation: a failed insert leaves nothing seen, so the next poll stores it', () => {
+  const store = Store.open(':memory:');
+  const sessions = new SessionManager(store);
+  const real = store.insertEvent.bind(store);
+  let fail = true;
+  store.insertEvent = (e) => {
+    if (fail) {
+      fail = false;
+      throw new Error('disk full');
+    }
+    return real(e);
+  };
+  assert.throws(() => storeDonation(store, sessions, donation()), /disk full/);
+  assert.equal(store.getOpenSession(), null);
+  assert.equal(storeDonation(store, sessions, donation()), 'stored');
+  assert.equal(store.events(store.getOpenSession()!.id).length, 1);
+});
+
+test('storeDonation returns unchanged when the event row already exists', () => {
+  const store = Store.open(':memory:');
+  const sessions = new SessionManager(store);
+  store.insertEvent = () => false;
+  assert.equal(storeDonation(store, sessions, donation()), 'unchanged');
 });
 
 // tick
@@ -299,7 +330,7 @@ test('start ticks at 0 ms, then every 15 s, and every 4th scheduled tick reads t
   for (let n = 1; n <= 8; n++) {
     const before = calls.length;
     timers.fire();
-    await until(() => timers.pending.size === 1);
+    await until(() => timers.idle());
     assert.deepEqual(timers.delays(), [15_000]);
     if (calls.slice(before).some((c) => c.since === sessionStart.toISOString())) windowTicks.push(n);
   }
@@ -320,7 +351,7 @@ test('errors back off: Retry-After, doubling to 120 s, reset on success; first e
   const delays: number[] = [];
   for (let i = 0; i < outcomes.length; i++) {
     timers.fire();
-    await until(() => timers.pending.size === 1);
+    await until(() => timers.idle());
     delays.push(timers.delays()[0]!);
   }
   assert.deepEqual(delays, [7_000, 30_000, 60_000, 120_000, 120_000, 120_000, 15_000, 15_000]);
@@ -344,7 +375,7 @@ test('network errors alone back off 15, 30, 60, 120, 120 s', async () => {
   const delays: number[] = [];
   for (let i = 0; i < 5; i++) {
     timers.fire();
-    await until(() => timers.pending.size === 1);
+    await until(() => timers.idle());
     delays.push(timers.delays()[0]!);
   }
   assert.deepEqual(delays, [15_000, 30_000, 60_000, 120_000, 120_000]);
@@ -384,9 +415,9 @@ test('refresh returns within the budget when fetch never settles, aborts it and 
     done = true;
   });
   await until(() => signal !== undefined);
-  assert.deepEqual(timers.delays(), [1500]);
+  assert.deepEqual(timers.delays().sort((a, b) => a - b), [1500, TICK_TIMEOUT]);
   assert.equal(done, false);
-  timers.fire();
+  timers.fire(1500);
   await p;
   assert.equal(signal?.aborted, true);
   assert.deepEqual(
@@ -413,4 +444,66 @@ test('refresh runs one window tick and never throws', async () => {
   });
   await failing.poller.refresh();
   assert.equal(failing.warns.length, 1);
+});
+
+test('a tick whose request stalls times out after 10 s and counts as a network error', async () => {
+  let signal: AbortSignal | null | undefined;
+  const { poller, timers, reports, warns, store } = setup(
+    (c) =>
+      new Promise<Response>(() => {
+        signal = c.signal;
+      }),
+  );
+  poller.start();
+  timers.fire(0);
+  await until(() => signal !== undefined);
+  assert.deepEqual(timers.delays(), [TICK_TIMEOUT]);
+  timers.fire(TICK_TIMEOUT);
+  await until(() => timers.idle());
+  assert.equal(signal?.aborted, true);
+  assert.deepEqual(timers.delays(), [15_000]);
+  assert.equal(reports.length, 1);
+  assert.equal((reports[0] as DonoLinkError).kind, 'network');
+  assert.deepEqual(
+    warns.map((w) => w.msg),
+    ['donolink: poll failed'],
+  );
+  assert.equal(store.getState(WATERMARK_KEY), undefined);
+  poller.stop();
+});
+
+test('ticks never overlap: refresh waits for a running tick, and a scheduled tick during refresh is skipped', async () => {
+  const held: Array<(r: Response) => void> = [];
+  const { poller, timers, calls, warns } = setup(
+    () =>
+      new Promise<Response>((r) => {
+        held.push(r);
+      }),
+  );
+  poller.start();
+  timers.fire(0);
+  await until(() => held.length === 1);
+
+  let done = false;
+  const p = poller.refresh(1500).then(() => {
+    done = true;
+  });
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(calls.length, 1, 'refresh waits for the running tick');
+
+  held[0]!(page([]));
+  await until(() => held.length === 2);
+  assert.equal(calls.length, 2, 'refresh runs its own tick afterwards');
+
+  timers.fire(15_000);
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(calls.length, 2, 'scheduled tick during refresh is skipped');
+  assert.ok(timers.delays().includes(15_000), 'scheduler keeps going');
+
+  assert.equal(done, false);
+  held[1]!(page([]));
+  await p;
+  assert.equal(calls.length, 2);
+  assert.deepEqual(warns, []);
+  poller.stop();
 });

@@ -10,31 +10,36 @@ const INTERVAL_MS = 15_000;
 const MAX_BACKOFF_MS = 120_000;
 const WINDOW_EVERY = 4;
 const DEFAULT_REFRESH_BUDGET_MS = 1500;
+/** A stalled request must not hold the poller (and every refresh) for minutes. */
+const TICK_TIMEOUT_MS = 10_000;
 
 export type StoreResult = 'stored' | 'refund_updated' | 'unchanged' | 'skipped_currency';
 
 /** Stores one donation; returns what happened. Non-EUR is skipped. */
 export function storeDonation(store: Store, sessions: SessionManager, d: DonoLinkDonation): StoreResult {
   if (d.currency !== 'EUR') return 'skipped_currency';
-  // Dedup first: a donation seen before only updates its refund and never opens a session.
-  if (!store.markSeen('donolink', d.id, d.occurredAt)) {
-    return store.updateRefund('donolink', d.id, d.refundedCents) ? 'refund_updated' : 'unchanged';
-  }
   const name = d.name?.trim();
   const user = name ? { id: `donolink:${name.toLowerCase()}`, login: name.toLowerCase(), name } : null;
-  store.insertEvent({
-    sessionId: sessions.sessionForPaid(d.occurredAt),
-    source: 'donolink',
-    externalId: d.id,
-    type: 'donation',
-    user,
-    amount: d.cents,
-    refundedCents: d.refundedCents,
-    currency: d.currency,
-    occurredAt: d.occurredAt,
-    raw: d.raw,
+  // One transaction: a failure after markSeen must not leave the id seen without its event (it would be lost for good).
+  return store.transaction((): StoreResult => {
+    // Dedup first: a donation seen before only updates its refund and never opens a session.
+    if (!store.markSeen('donolink', d.id, d.occurredAt)) {
+      return store.updateRefund('donolink', d.id, d.refundedCents) ? 'refund_updated' : 'unchanged';
+    }
+    const inserted = store.insertEvent({
+      sessionId: sessions.sessionForPaid(d.occurredAt),
+      source: 'donolink',
+      externalId: d.id,
+      type: 'donation',
+      user,
+      amount: d.cents,
+      refundedCents: d.refundedCents,
+      currency: d.currency,
+      occurredAt: d.occurredAt,
+      raw: d.raw,
+    });
+    return inserted ? 'stored' : 'unchanged';
   });
-  return 'stored';
 }
 
 interface PollerDeps {
@@ -114,8 +119,14 @@ export class DonoLinkPoller {
     if (this.running) return Promise.resolve();
     const own = new AbortController();
     this.inflight = own;
+    let timedOut = false;
+    const timeout = this.setTimer(() => {
+      timedOut = true;
+      own.abort();
+    }, TICK_TIMEOUT_MS);
     const combined = signal ? AbortSignal.any([own.signal, signal]) : own.signal;
-    const run = this.poll(withWindow, combined).finally(() => {
+    const run = this.poll(withWindow, combined, () => timedOut).finally(() => {
+      this.clearTimer(timeout);
       if (this.inflight === own) this.inflight = null;
       this.running = null;
     });
@@ -179,7 +190,7 @@ export class DonoLinkPoller {
     return Number.isNaN(t) ? { since: this.startedAt, stored: false } : { since: new Date(t), stored: true };
   }
 
-  private async poll(withWindow: boolean, signal: AbortSignal): Promise<void> {
+  private async poll(withWindow: boolean, signal: AbortSignal, timedOut: () => boolean): Promise<void> {
     const { store, sessions, link, log } = this.deps;
     const key = link.key;
     if (key === null) {
@@ -212,9 +223,10 @@ export class DonoLinkPoller {
       this.failures = 0;
       this.retryAfterMs = null;
       link.report('ok');
-    } catch (e) {
-      // stop() or the refresh budget ended this poll: not a DonoLink failure.
-      if (signal.aborted) return;
+    } catch (caught) {
+      // stop() or the refresh budget ended this poll: not a DonoLink failure. The tick timeout is one.
+      if (signal.aborted && !timedOut()) return;
+      const e = signal.aborted ? new DonoLinkError('network', 'donolink request timed out') : caught;
       this.failures++;
       this.retryAfterMs = e instanceof DonoLinkError ? e.retryAfterMs : null;
       if (e instanceof DonoLinkError) link.report(e);
