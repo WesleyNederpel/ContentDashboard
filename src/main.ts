@@ -115,7 +115,7 @@ const server = createApp({
   onTwitchLogin: onAuthed,
   youtubeAuth,
   onYouTubeLogin: () => youtubeChat.start(),
-  donolink: { link: donolinkLink, refresh: () => donolinkPoller.refresh() },
+  donolink: { link: donolinkLink, refresh: (windowStart) => donolinkPoller.refresh(windowStart) },
 });
 
 let stopValidation: () => void = () => {};

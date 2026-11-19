@@ -476,7 +476,7 @@ test('refresh returns within the budget when fetch never settles, aborts it and 
       }),
   );
   let done = false;
-  const p = poller.refresh(1500).then(() => {
+  const p = poller.refresh(null, 1500).then(() => {
     done = true;
   });
   await until(() => signal !== undefined);
@@ -509,6 +509,29 @@ test('refresh runs one window tick and never throws', async () => {
   });
   await failing.poller.refresh();
   assert.equal(failing.warns.length, 1);
+});
+
+test('refresh with a window start re-reads that window even when no session is open', async () => {
+  const store = Store.open(':memory:');
+  const sessions = new SessionManager(store);
+  const sessionStart = new Date('2026-11-19T17:00:00.000Z');
+  const id = sessions.onStreamOnline(sessionStart, sessionStart);
+  storeDonation(store, sessions, donation({ id: 'old', occurredAt: new Date('2026-11-19T18:00:00Z') }), sessionStart);
+  sessions.onStreamOffline(new Date('2026-11-19T19:50:00Z'));
+  const { poller, calls } = setup(
+    (c) =>
+      c.since === sessionStart.toISOString()
+        ? page([item('old', '2026-11-19T18:00:00.000Z', { refunded_amount_cents: 500 })])
+        : page([]),
+    { store },
+  );
+  await poller.refresh(sessionStart);
+  assert.deepEqual(
+    calls.map((c) => c.since),
+    [START.toISOString(), sessionStart.toISOString()],
+  );
+  assert.equal(store.events(id)[0]!.refundedCents, 500);
+  assert.equal(store.getOpenSession(), null);
 });
 
 test('a tick whose request stalls times out after 10 s and counts as a network error', async () => {
@@ -550,7 +573,7 @@ test('ticks never overlap: refresh waits for a running tick, and a scheduled tic
   await until(() => held.length === 1);
 
   let done = false;
-  const p = poller.refresh(1500).then(() => {
+  const p = poller.refresh(null, 1500).then(() => {
     done = true;
   });
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));

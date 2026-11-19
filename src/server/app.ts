@@ -41,7 +41,8 @@ export interface AppDeps {
   /** DonoLink: key management and the donations refresh run when the credits start. */
   donolink?: {
     link: Pick<DonoLinkLink, 'state' | 'info' | 'saveKey' | 'removeKey'>;
-    refresh: () => Promise<void>;
+    /** windowStart: start of the session the credits are for (open or just closed). */
+    refresh: (windowStart: Date) => Promise<void>;
   };
 }
 
@@ -153,7 +154,7 @@ export function createApp(deps: AppDeps): Server {
         : Promise.resolve([]);
     const donationsPromise: Promise<void> =
       session && donationsOn && deps.donolink
-        ? deps.donolink.refresh().catch((e: unknown) => {
+        ? deps.donolink.refresh(session.startedAt).catch((e: unknown) => {
             log.warn('Refreshing DonoLink donations failed', { error: errName(e) });
           })
         : Promise.resolve();

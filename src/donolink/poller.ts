@@ -121,8 +121,11 @@ export class DonoLinkPoller {
     this.inflight?.abort();
   }
 
-  /** One poll (new donations; plus the open session's window when withWindow). Exposed for tests and refresh. */
-  tick(withWindow: boolean, signal?: AbortSignal): Promise<void> {
+  /**
+   * One poll (new donations; plus a session window when withWindow: from windowStart, or else from the
+   * open session's start). Exposed for tests and refresh.
+   */
+  tick(withWindow: boolean, signal?: AbortSignal, windowStart: Date | null = null): Promise<void> {
     if (this.running) return Promise.resolve();
     const own = new AbortController();
     this.inflight = own;
@@ -132,7 +135,7 @@ export class DonoLinkPoller {
       own.abort();
     }, TICK_TIMEOUT_MS);
     const combined = signal ? AbortSignal.any([own.signal, signal]) : own.signal;
-    const run = this.poll(withWindow, combined, () => timedOut).finally(() => {
+    const run = this.poll(withWindow, windowStart, combined, () => timedOut).finally(() => {
       this.clearTimer(timeout);
       if (this.inflight === own) this.inflight = null;
       this.running = null;
@@ -141,8 +144,12 @@ export class DonoLinkPoller {
     return run;
   }
 
-  /** Credits start: tick(true) within budgetMs (default 1500). Never throws; logs one warning on timeout/error. */
-  async refresh(budgetMs: number = DEFAULT_REFRESH_BUDGET_MS): Promise<void> {
+  /**
+   * Credits start: tick(true) within budgetMs (default 1500). windowStart is the start of the session the
+   * credits are for, which may have just closed; null falls back to the open session. Never throws; logs
+   * one warning on timeout/error.
+   */
+  async refresh(windowStart: Date | null = null, budgetMs: number = DEFAULT_REFRESH_BUDGET_MS): Promise<void> {
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -157,7 +164,7 @@ export class DonoLinkPoller {
       // A scheduled tick may be running; wait for it, then run our own in the remaining budget.
       if (this.running) await this.running;
       if (controller.signal.aborted) return;
-      await this.tick(true, controller.signal);
+      await this.tick(true, controller.signal, windowStart);
     })();
     try {
       await Promise.race([work, budget]);
@@ -197,7 +204,7 @@ export class DonoLinkPoller {
     return Number.isNaN(t) ? { since: this.startedAt, stored: false } : { since: new Date(t), stored: true };
   }
 
-  private async poll(withWindow: boolean, signal: AbortSignal, timedOut: () => boolean): Promise<void> {
+  private async poll(withWindow: boolean, windowStart: Date | null, signal: AbortSignal, timedOut: () => boolean): Promise<void> {
     const { store, sessions, link, log } = this.deps;
     const key = link.key;
     if (key === null) {
@@ -211,7 +218,8 @@ export class DonoLinkPoller {
       const donations = await abortable(listDonations(client, key, since), signal);
       if (withWindow) {
         const open = store.getOpenSession();
-        if (open && !open.isTest) donations.push(...(await abortable(listDonations(client, key, open.startedAt), signal)));
+        const from = windowStart ?? (open && !open.isTest ? open.startedAt : null);
+        if (from) donations.push(...(await abortable(listDonations(client, key, from), signal)));
       }
       // The key was removed or replaced while the request ran: its answer must not be stored.
       if (signal.aborted || link.key !== key) return;

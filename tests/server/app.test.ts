@@ -919,7 +919,7 @@ const DL_KEY = 'dl_live_SUPERSECRETKEY123';
 function fakeDonolink(
   over: { saveResult?: { ok: true } | { ok: false; status: 400 | 502; error: string }; refresh?: () => Promise<void> } = {},
 ) {
-  const calls = { saved: [] as string[], removed: 0, refreshed: 0 };
+  const calls = { saved: [] as string[], removed: 0, refreshed: 0, windows: [] as Array<string | null> };
   const link = {
     state: 'connected' as string,
     info: { name: 'Wes', keyPrefix: 'dl_live_ab', expiresAt: null, daysLeft: null, missingScopes: [] as string[] },
@@ -927,8 +927,9 @@ function fakeDonolink(
     saveKey: async (k: string) => (calls.saved.push(k), over.saveResult ?? { ok: true as const }),
     removeKey: async () => void calls.removed++,
   };
-  const refresh = async () => {
+  const refresh = async (windowStart?: Date | null) => {
     calls.refreshed++;
+    calls.windows.push(windowStart ? windowStart.toISOString() : null);
     if (over.refresh) await over.refresh();
   };
   return { calls, deps: { link, refresh } as unknown as NonNullable<Parameters<typeof createApp>[0]['donolink']>, link };
@@ -1040,6 +1041,18 @@ test('GET /api/credits starts the donations refresh together with the followers 
   assert.equal((await pending).status, 200);
   assert.equal(f.calls.refreshed, 1);
   assert.equal(events.filter((e) => e === 'followers:start').length, 1);
+});
+
+test('GET /api/credits refreshes donations for the window of the snapshot session, also when it just closed', async () => {
+  const f = fakeDonolink();
+  const t = await setup({}, null, undefined, f.deps);
+  await enableDonations(t);
+  const started = new Date(Date.now() - 3 * 3_600_000);
+  const id = t.store.openSession('stream_online', started);
+  t.store.closeSession(id, new Date(Date.now() - 10 * 60_000));
+  assert.equal(t.store.getOpenSession(), null);
+  assert.equal((await get(t.port, '/api/credits')).status, 200);
+  assert.deepEqual(f.calls.windows, [started.toISOString()]);
 });
 
 test('GET /api/credits does not refresh donations when the section is off', async () => {
