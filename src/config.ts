@@ -17,6 +17,8 @@ export interface Config {
   googleOauthUrl: string;
   googleTokenUrl: string;
   youtubeApiUrl: string;
+  donolinkApiUrl: string;
+  donolinkSecretsPath: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -45,5 +47,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     googleOauthUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     googleTokenUrl: 'https://oauth2.googleapis.com/token',
     youtubeApiUrl: env.YOUTUBE_API_URL || 'https://www.googleapis.com/youtube/v3',
+    donolinkApiUrl: env.DONOLINK_API_URL || 'https://donolink.nl/api/v1',
+    donolinkSecretsPath: join(dataDir, 'donolink.bin'),
   };
 }
