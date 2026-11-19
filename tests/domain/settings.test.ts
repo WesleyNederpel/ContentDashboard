@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../../src/db/store.ts';
-import { DEFAULT_SETTINGS, loadSettings, validateSettings, type CreditsSettings } from '../../src/domain/settings.ts';
+import {
+  DEFAULT_SETTINGS,
+  SECTION_LABELS,
+  loadSettings,
+  validateSettings,
+  type CreditsSettings,
+} from '../../src/domain/settings.ts';
 
 const clone = (): CreditsSettings => structuredClone(DEFAULT_SETTINGS);
 
@@ -27,7 +33,7 @@ test('loadSettings keeps the stored section order and appends missing keys', () 
     ],
   });
   const s = loadSettings(store);
-  assert.deepEqual(s.sections.map((x) => x.key), ['bits', 'chatters', 'subs', 'giftsubs', 'donations']);
+  assert.deepEqual(s.sections.map((x) => x.key), ['bits', 'chatters', 'followers', 'subs', 'giftsubs', 'donations']);
   assert.equal(s.sections[0]!.limit, 4);
   assert.equal(s.sections[1]!.enabled, false);
 });
@@ -105,4 +111,61 @@ test('exclusion list is capped at 100 entries', () => {
   const s = clone();
   s.extraExcluded = Array.from({ length: 101 }, (_, i) => `user${i}`);
   assert.equal(errorsOf(s).length, 1);
+});
+
+test('defaults put followers after chatters and before subs', () => {
+  assert.deepEqual(DEFAULT_SETTINGS.sections.map((s) => s.key), ['chatters', 'followers', 'subs', 'giftsubs', 'bits', 'donations']);
+  const f = DEFAULT_SETTINGS.sections[1]!;
+  assert.deepEqual(f, { key: 'followers', enabled: true, limit: 0, title: 'NIEUWE VOLGERS' });
+  assert.equal(SECTION_LABELS.followers, 'Nieuwe volgers');
+});
+
+test('loadSettings inserts a missing followers section right after chatters', () => {
+  const store = Store.open(':memory:');
+  const sec = (key: string) => ({ key, enabled: true, limit: 3, title: key });
+  store.putSetting('credits', { sections: ['subs', 'chatters', 'giftsubs', 'bits', 'donations'].map(sec) });
+  const s = loadSettings(store);
+  assert.deepEqual(s.sections.map((x) => x.key), ['subs', 'chatters', 'followers', 'giftsubs', 'bits', 'donations']);
+  assert.equal(s.sections[2]!.title, 'NIEUWE VOLGERS');
+});
+
+test('loadSettings puts followers first when the stored sections have no chatters either', () => {
+  const store = Store.open(':memory:');
+  const sec = (key: string) => ({ key, enabled: true, limit: 3, title: key });
+  store.putSetting('credits', { sections: ['bits', 'subs'].map(sec) });
+  const s = loadSettings(store);
+  assert.deepEqual(s.sections.map((x) => x.key), ['followers', 'bits', 'subs', 'chatters', 'giftsubs', 'donations']);
+});
+
+test('validateSettings accepts any limit for followers and keeps the default', () => {
+  for (const limit of [0, 99, undefined]) {
+    const s = clone();
+    (s.sections[1] as unknown as Record<string, unknown>).limit = limit;
+    const r = validateSettings(s);
+    assert.equal(r.ok, true);
+    if (r.ok) assert.equal(r.settings.sections[1]!.limit, 0);
+  }
+});
+
+test('validateSettings accepts a list missing only followers and inserts it after chatters', () => {
+  const s = clone();
+  s.sections = s.sections.filter((x) => x.key !== 'followers');
+  const r = validateSettings(s);
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.settings.sections[1]!.key, 'followers');
+    assert.equal(r.settings.sections[1]!.enabled, true);
+    assert.equal(r.settings.sections[1]!.title, 'NIEUWE VOLGERS');
+    assert.equal(r.settings.sections.length, 6);
+  }
+});
+
+test('validateSettings still rejects a duplicate or a missing non-followers section', () => {
+  const msg = 'Secties moet elk van de 6 onderdelen precies een keer bevatten.';
+  const missing = clone();
+  missing.sections = missing.sections.filter((x) => x.key !== 'subs');
+  assert.ok(errorsOf(missing).includes(msg));
+  const dup = clone();
+  dup.sections[2] = { ...dup.sections[0]! };
+  assert.ok(errorsOf(dup).includes(msg));
 });

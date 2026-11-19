@@ -1,6 +1,6 @@
 import type { Store } from '../db/store.ts';
 
-export type SectionKey = 'chatters' | 'subs' | 'giftsubs' | 'bits' | 'donations';
+export type SectionKey = 'chatters' | 'followers' | 'subs' | 'giftsubs' | 'bits' | 'donations';
 export interface SectionSetting {
   key: SectionKey;
   enabled: boolean;
@@ -46,6 +46,7 @@ export const DEFAULT_BOTS: readonly string[] = [
 export const DEFAULT_SETTINGS: CreditsSettings = {
   sections: [
     { key: 'chatters', enabled: true, limit: 5, title: 'ACTIEFSTE CHATTERS' },
+    { key: 'followers', enabled: true, limit: 0, title: 'NIEUWE VOLGERS' },
     { key: 'subs', enabled: true, limit: 5, title: 'NIEUWSTE SUBS' },
     { key: 'giftsubs', enabled: true, limit: 3, title: 'TOP 3 GIFTSUB-SUPPORTERS' },
     { key: 'bits', enabled: true, limit: 3, title: 'TOP 3 BITS-DONATEURS' },
@@ -87,7 +88,8 @@ const unitNum = (v: unknown): number | undefined =>
 
 /**
  * Stored values (a partial CreditsSettings) are laid over the defaults, field by field; invalid fields keep the default.
- * Stored section order is kept; missing sections are appended in default order.
+ * Stored section order is kept; a missing followers section is inserted right after chatters (first when chatters
+ * is absent), other missing sections are appended in default order.
  */
 export function loadSettings(store: Store): CreditsSettings {
   const result = copyDefaults();
@@ -121,6 +123,10 @@ export function loadSettings(store: Store): CreditsSettings {
       const def = defs.find((d) => d.key === s.key);
       if (def && !storedKeys.includes(def.key)) storedKeys.push(def.key);
     }
+    if (!storedKeys.includes('followers')) {
+      const at = storedKeys.indexOf('chatters');
+      storedKeys.splice(at + 1, 0, 'followers');
+    }
     const order = [...storedKeys, ...defs.map((d) => d.key).filter((k) => !storedKeys.includes(k))];
     result.sections = order.map((key) => {
       const def = defs.find((d) => d.key === key)!;
@@ -143,10 +149,11 @@ export function normalizeLogin(raw: string): string {
   return (t.startsWith('@') ? t.slice(1) : t).toLowerCase();
 }
 
-const SECTION_KEYS: readonly SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations'];
+const SECTION_KEYS: readonly SectionKey[] = ['chatters', 'followers', 'subs', 'giftsubs', 'bits', 'donations'];
 /** User-facing section names: the panel shows them and the validation messages use them. */
 export const SECTION_LABELS: Record<SectionKey, string> = {
   chatters: 'Actiefste chatters',
+  followers: 'Nieuwe volgers',
   subs: 'Nieuwste Subs',
   giftsubs: 'Giftsub-supporters',
   bits: 'Bits-donateurs',
@@ -224,12 +231,19 @@ export function validateSettings(
       let enabled = def.enabled;
       if (typeof raw.enabled === 'boolean') enabled = raw.enabled;
       else errors.push(`Sectie ${label}: aan/uit moet ja of nee zijn.`);
-      const limit = range(raw.limit, `Sectie ${label}: aantal`, 1, 10, true);
+      const limit =
+        key === 'followers' ? def.limit : range(raw.limit, `Sectie ${label}: aantal`, 1, 10, true);
       const title = text(raw.title, `Sectie ${label}: titel`, 1, 60);
       list.push({ key: key as SectionKey, enabled, limit: limit ?? def.limit, title: title ?? def.title });
     }
+    if (!structural && !seen.has('followers') && seen.size === SECTION_KEYS.length - 1) {
+      const def = DEFAULT_SETTINGS.sections.find((d) => d.key === 'followers')!;
+      const at = list.findIndex((x) => x.key === 'chatters');
+      list.splice(at + 1, 0, { ...def });
+      seen.add('followers');
+    }
     if (structural || seen.size !== SECTION_KEYS.length) {
-      errors.push('Secties moet elk van de 5 onderdelen precies een keer bevatten.');
+      errors.push(`Secties moet elk van de ${SECTION_KEYS.length} onderdelen precies een keer bevatten.`);
     }
     out.sections = list;
   }

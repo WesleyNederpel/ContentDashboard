@@ -290,7 +290,7 @@ test('loadSettings: defaults, partial merge, per-section merge, copies', () => {
   const s = loadSettings(store);
   assert.equal(s.accent, '#000');
   assert.equal(s.widthPct, 38);
-  assert.deepEqual(s.sections.map((x) => x.key), ['donations', 'chatters', 'subs', 'giftsubs', 'bits']);
+  assert.deepEqual(s.sections.map((x) => x.key), ['donations', 'chatters', 'followers', 'subs', 'giftsubs', 'bits']);
   assert.deepEqual(s.sections[1], { key: 'chatters', enabled: true, limit: 2, title: 'ACTIEFSTE CHATTERS' });
   assert.deepEqual(s.sections[0], { key: 'donations', enabled: true, limit: 3, title: 'TOP 3 DONATEURS' });
 
@@ -315,9 +315,10 @@ test('loadSettings: wrong types fall back per field, unknown keys ignored, __pro
   assert.equal(s.openingTitle, 'Hi');
   assert.deepEqual(s.extraExcluded, ['Bob']);
   assert.deepEqual(s.sections[0], DEFAULT_SETTINGS.sections[0]);
-  assert.equal(s.sections[1]!.limit, 0);
-  assert.equal(s.sections[2]!.limit, 5);
-  assert.equal(s.sections.length, 5);
+  assert.equal(s.sections[1]!.key, 'followers');
+  assert.equal(s.sections[2]!.limit, 0);
+  assert.equal(s.sections[3]!.limit, 5);
+  assert.equal(s.sections.length, 6);
   assert.equal('evil' in s, false);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
   assert.equal(Object.hasOwn(s, 'polluted'), false);
