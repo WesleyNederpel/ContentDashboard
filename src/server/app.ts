@@ -167,7 +167,9 @@ export function createApp(deps: AppDeps): Server {
         ? 'overlay/index.html'
         : rawPath === '/chat' || rawPath === '/chat/'
           ? 'chat/index.html'
-          : decoded;
+          : rawPath === '/paneel' || rawPath === '/paneel/'
+            ? 'panel/index.html'
+            : decoded;
     const file = resolve(webRoot, '.' + (relative.startsWith('/') ? relative : '/' + relative));
     if (decoded.includes('\0') || !file.startsWith(webRoot + sep)) {
       return send(res, 404, 'text/plain; charset=utf-8', 'Niet gevonden');

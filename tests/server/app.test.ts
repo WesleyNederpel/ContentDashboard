@@ -36,6 +36,8 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
   writeFileSync(join(webRoot, 'overlay', 'index.html'), '<!doctype html><title>Overlay</title>');
   mkdirSync(join(webRoot, 'chat'));
   writeFileSync(join(webRoot, 'chat', 'index.html'), '<!doctype html><title>Chat</title>');
+  mkdirSync(join(webRoot, 'panel'));
+  writeFileSync(join(webRoot, 'panel', 'index.html'), '<!doctype html><title>Paneel</title>');
   writeFileSync(join(dir, 'secret.txt'), 'buiten webRoot');
   const dbPath = join(dir, 'credits.db');
   const store = Store.open(dbPath);
@@ -643,6 +645,15 @@ test('GET /chat and /chat/ serve chat/index.html', async () => {
     const res = await get(t.port, p);
     assert.equal(res.status, 200, p);
     assert.match(res.body, /<title>Chat<\/title>/);
+  }
+});
+
+test('GET /paneel and /paneel/ serve panel/index.html', async () => {
+  const t = await setup();
+  for (const p of ['/paneel', '/paneel/', '/paneel?x=1']) {
+    const res = await get(t.port, p);
+    assert.equal(res.status, 200, p);
+    assert.match(res.body, /<title>Paneel<\/title>/);
   }
 });
 

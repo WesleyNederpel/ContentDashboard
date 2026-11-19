@@ -1,0 +1,79 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { connectLabel, formatDateTime, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
+import type { AppStatus } from '../../src/status.ts';
+
+const TWITCH: AppStatus['twitch'][] = ['connected', 'connecting', 'needs_login', 'not_configured', 'error'];
+const YOUTUBE: AppStatus['youtube'][] = ['connected', 'idle', 'needs_login', 'not_configured', 'error'];
+
+test('every Twitch and YouTube status has a Dutch label without — or –', () => {
+  for (const s of TWITCH) assert.match(twitchLabel(s), /^[^—–]+$/, s);
+  for (const s of YOUTUBE) assert.match(youtubeLabel(s), /^[^—–]+$/, s);
+  assert.equal(twitchLabel('connected'), 'Verbonden');
+  assert.equal(twitchLabel('connecting'), 'Verbinden...');
+  assert.equal(twitchLabel('needs_login'), 'Opnieuw koppelen nodig');
+  assert.equal(twitchLabel('not_configured'), 'Niet ingesteld');
+  assert.equal(twitchLabel('error'), 'Fout (zie logs)');
+  assert.equal(youtubeLabel('connected'), 'Live chat verbonden');
+  assert.equal(youtubeLabel('idle'), 'Gekoppeld, niet live');
+  assert.equal(youtubeLabel('needs_login'), 'Opnieuw koppelen nodig');
+  assert.equal(youtubeLabel('not_configured'), 'Niet ingesteld');
+  assert.equal(youtubeLabel('error'), 'Fout (zie logs)');
+});
+
+test('connectLabel', () => {
+  assert.equal(connectLabel('not_configured'), 'Koppelen');
+  assert.equal(connectLabel('needs_login'), 'Koppelen');
+  for (const s of ['connected', 'connecting', 'idle', 'error'] as const) assert.equal(connectLabel(s), 'Opnieuw koppelen');
+});
+
+test('formatDateTime gives Dutch weekday and month in Amsterdam time', () => {
+  assert.equal(formatDateTime('2026-11-19T20:36:00.000Z'), 'do 19 nov 21:36');
+  // summer time (UTC+2), single digit day, midnight shown as 00
+  assert.equal(formatDateTime('2026-03-31T22:05:00.000Z'), 'wo 1 apr 00:05');
+  assert.equal(formatDateTime('2026-09-02T10:00:00.000Z'), 'wo 2 sep 12:00');
+});
+
+function fakeFetch(res: { status: number; body: string; type?: string }): typeof fetch {
+  return (async () => new Response(res.body, { status: res.status, headers: { 'content-type': res.type ?? 'application/json' } })) as typeof fetch;
+}
+
+test('getJson parses JSON and throws ApiError when the app is unreachable', async () => {
+  assert.deepEqual(await getJson('/api/status', fakeFetch({ status: 200, body: '{"a":1}' })), { a: 1 });
+  const down = (async () => {
+    throw new TypeError('fetch failed');
+  }) as typeof fetch;
+  await assert.rejects(getJson('/api/status', down), (e: unknown) => e instanceof ApiError && e.message === 'De app is niet bereikbaar.');
+  await assert.rejects(sendJson('PUT', '/api/settings', {}, down), (e: unknown) => e instanceof ApiError && e.message === 'De app is niet bereikbaar.');
+});
+
+test('sendJson sends a JSON body and returns status and data', async () => {
+  let seen: { init?: RequestInit; url?: string } = {};
+  const f = (async (url: string, init?: RequestInit) => {
+    seen = { url, init };
+    return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  const r = await sendJson('PUT', '/api/settings', { a: 1 }, f);
+  assert.deepEqual(r, { status: 200, data: { ok: true } });
+  assert.equal(seen.url, '/api/settings');
+  assert.equal(seen.init?.method, 'PUT');
+  assert.equal(seen.init?.body, '{"a":1}');
+  assert.equal((seen.init?.headers as Record<string, string>)['content-type'], 'application/json');
+  await sendJson('POST', '/api/test/data', undefined, f);
+  assert.equal(seen.init?.body, undefined);
+});
+
+test('sendJson tolerates a plain-text error body as { error: text }', async () => {
+  const r = await sendJson<{ error: string }>('POST', '/api/x', {}, fakeFetch({ status: 403, body: 'Niet toegestaan', type: 'text/plain' }));
+  assert.deepEqual(r, { status: 403, data: { error: 'Niet toegestaan' } });
+  const empty = await sendJson('POST', '/api/x', {}, fakeFetch({ status: 200, body: '', type: 'text/plain' }));
+  assert.deepEqual(empty, { status: 200, data: null });
+});
+
+test('getJson throws ApiError with the server message on a non-OK status', async () => {
+  await assert.rejects(
+    getJson('/api/status', fakeFetch({ status: 500, body: 'Er ging iets mis', type: 'text/plain' })),
+    (e: unknown) => e instanceof ApiError && e.message === 'Er ging iets mis',
+  );
+});
