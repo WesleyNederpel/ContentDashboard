@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, donolinkDetail, donolinkDot, donolinkLabel, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
 import type { AppStatus } from '../../src/status.ts';
+import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
 
 const TWITCH: AppStatus['twitch'][] = ['connected', 'connecting', 'needs_login', 'not_configured', 'error'];
 const YOUTUBE: AppStatus['youtube'][] = ['connected', 'idle', 'needs_login', 'not_configured', 'error'];
@@ -166,4 +167,46 @@ test('playMessage for ok, for each reason with a message, and without a message'
   }
   assert.equal(playMessage({ ok: false, reason: 'timeout' }), 'Afspelen mislukt.');
   assert.equal(playMessage({ ok: false }), 'Afspelen mislukt.');
+});
+
+const dlInfo = (o: Partial<DonoLinkInfo> = {}): DonoLinkInfo => ({
+  name: 'Wesley',
+  keyPrefix: 'dl_live_123456789',
+  expiresAt: '2026-12-06T12:00:00.000Z',
+  daysLeft: 20,
+  missingScopes: [],
+  ...o,
+});
+
+test('donolinkLabel has the Dutch copy for every state, without — or –', () => {
+  assert.equal(donolinkLabel('not_configured', null), 'Niet ingesteld');
+  assert.equal(donolinkLabel('checking', null), 'Controleren');
+  assert.equal(donolinkLabel('connected', dlInfo()), 'Gekoppeld als Wesley');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 3 })), 'Sleutel verloopt over 3 dagen');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 1 })), 'Sleutel verloopt over 1 dag');
+  assert.equal(donolinkLabel('missing_scopes', dlInfo({ missingScopes: ['donations:read'] })), 'Sleutel mist rechten: donations:read');
+  assert.equal(donolinkLabel('invalid_key', null), 'Sleutel ongeldig of verlopen');
+  assert.equal(donolinkLabel('error', null), 'DonoLink niet bereikbaar');
+  const states: DonoLinkState[] = ['not_configured', 'checking', 'connected', 'expiring', 'missing_scopes', 'invalid_key', 'error'];
+  for (const s of states) assert.match(donolinkLabel(s, dlInfo({ daysLeft: 2, missingScopes: ['a'] })), /^[^—–]+$/, s);
+});
+
+test('donolinkDot', () => {
+  assert.equal(donolinkDot('connected'), 'ok');
+  assert.equal(donolinkDot('expiring'), 'warn');
+  assert.equal(donolinkDot('checking'), 'warn');
+  assert.equal(donolinkDot('not_configured'), 'off');
+  for (const s of ['missing_scopes', 'invalid_key', 'error'] as const) assert.equal(donolinkDot(s), 'bad', s);
+});
+
+test('formatDate gives day, month and year only', () => {
+  assert.equal(formatDate('2026-12-06T12:00:00.000Z'), '6 dec 2026');
+  assert.equal(formatDate('nope'), 'nope');
+});
+
+test('donolinkDetail shows the key prefix and expiry', () => {
+  assert.equal(donolinkDetail(dlInfo()), 'Sleutel dl_live_123456789… verloopt op 6 dec 2026');
+  assert.equal(donolinkDetail(dlInfo({ expiresAt: null })), 'Sleutel dl_live_123456789…');
+  assert.equal(donolinkDetail(null), null);
+  assert.equal(donolinkDetail(dlInfo({ keyPrefix: null })), null);
 });

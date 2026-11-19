@@ -44,11 +44,11 @@ export async function getJson<T>(path: string, fetchImpl: typeof fetch = fetch):
 }
 
 /**
- * PUT/POST JSON. Non-2xx answers do not throw: the caller gets `{ status, data }` (validation
+ * PUT/POST/DELETE JSON. Non-2xx answers do not throw: the caller gets `{ status, data }` (validation
  * errors come back as `{ errors }`). Only a network failure throws ApiError.
  */
 export async function sendJson<T>(
-  method: 'PUT' | 'POST',
+  method: 'PUT' | 'POST' | 'DELETE',
   path: string,
   body?: unknown,
   fetchImpl: typeof fetch = fetch,

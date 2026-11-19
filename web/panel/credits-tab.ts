@@ -1,4 +1,5 @@
 import { FIELD_LABELS, type CreditsSettings, type SectionSetting } from '../../src/domain/settings.ts';
+import type { DonoLinkState } from '../../src/donolink/link.ts';
 import { getJson } from './api.ts';
 import { el, field, saveControls } from './form.ts';
 import { moveItem, parseExcluded, sectionLabel } from './model.ts';
@@ -32,11 +33,13 @@ export function showCredits(root: HTMLElement, token: number, current: () => num
       );
       return;
     }
-    if (live()) build(root, loaded, live);
+    // The note under Donateurs needs the DonoLink state; without it (fetch failed) no note is shown.
+    const donolink = await getJson<{ donolink: DonoLinkState }>('/api/status').then((s) => s.donolink, () => null);
+    if (live()) build(root, loaded, live, donolink);
   })();
 }
 
-function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean): void {
+function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, donolink: DonoLinkState | null): void {
   let base = loaded;
   let sections: SectionSetting[] = loaded.sections.map((s) => ({ ...s }));
   const text = {

@@ -1,5 +1,7 @@
 import type { AppStatus } from '../../src/status.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
+import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
+import { createDonoLinkRow } from './donolink-row.ts';
 import { getJson } from './api.ts';
 import { showCredits } from './credits-tab.ts';
 import { showData } from './data-tab.ts';
@@ -7,7 +9,7 @@ import { showStyle } from './style-tab.ts';
 import { showTest } from './test-tab.ts';
 import { TABS, TAB_LABELS, connectLabel, formatDateTime, tabFromHash, twitchDetail, twitchLabel, youtubeLabel, type TabId } from './model.ts';
 
-type StatusPayload = AppStatus & { twitchFollowers: boolean; session: SessionSummary | null };
+type StatusPayload = AppStatus & { twitchFollowers: boolean; session: SessionSummary | null; donolink: DonoLinkState; donolinkInfo: DonoLinkInfo | null };
 type Dot = 'ok' | 'warn' | 'bad' | 'off';
 
 const POLL_MS = 5000;
@@ -82,16 +84,28 @@ function sessionRow(session: SessionSummary | null): HTMLElement {
   return r;
 }
 
-function renderStatus(root: HTMLElement, s: StatusPayload): void {
+/**
+ * Fills the rows. The DonoLink row is created once by the caller and kept in place (replacing it
+ * would drop the key input's text and focus); every other row is replaced in its slot.
+ */
+function renderStatus(root: HTMLElement, s: StatusPayload, donolinkRow: HTMLElement): void {
   const overlay = s.overlayClients > 0 ? `Verbonden (${s.overlayClients})` : 'Niet verbonden';
   const chat = s.chatClients > 0 ? `Verbonden (${s.chatClients})` : 'Niet verbonden';
-  root.replaceChildren(
+  const rows = [
     row('Twitch', twitchDetail(s.twitchLogin, s.twitch, s.twitchFollowers), twitchDot(s.twitch), twitchLabel(s.twitch), connectButton(connectLabel(s.twitch), '/auth/twitch')),
     row('YouTube', null, youtubeDot(s.youtube), youtubeLabel(s.youtube), connectButton(connectLabel(s.youtube), '/auth/youtube')),
+    donolinkRow,
     row('Overlay in OBS', null, s.overlayClients > 0 ? 'ok' : 'off', overlay),
     row('Chat-vensters', null, s.chatClients > 0 ? 'ok' : 'off', chat),
     sessionRow(s.session),
-  );
+  ];
+  if (root.children.length !== rows.length) {
+    root.replaceChildren(...rows);
+    return;
+  }
+  rows.forEach((next, i) => {
+    if (next !== donolinkRow) root.children[i]!.replaceWith(next);
+  });
 }
 
 function stopPolling(): void {
@@ -106,20 +120,28 @@ function showStatus(): void {
   const err = el('p', 'error');
   err.hidden = true;
   view.append(rows, err);
+  const donolink = createDonoLinkRow(() => {
+    window.clearTimeout(timer);
+    void tick();
+  });
   const tick = async (): Promise<void> => {
     try {
       const s = await getJson<StatusPayload>('/api/status');
       if (my !== generation) return;
       err.hidden = true;
       rows.classList.remove('stale');
-      renderStatus(rows, s);
+      renderStatus(rows, s, donolink.element);
+      donolink.update(s.donolink, s.donolinkInfo);
     } catch (e) {
       if (my !== generation) return;
       err.textContent = e instanceof Error ? e.message : 'De app is niet bereikbaar.';
       err.hidden = false;
       rows.classList.add('stale'); // old values must not look current
     }
-    if (my === generation) timer = window.setTimeout(tick, POLL_MS);
+    if (my === generation) {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, POLL_MS);
+    }
   };
   void tick();
 }

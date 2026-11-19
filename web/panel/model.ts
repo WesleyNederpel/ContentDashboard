@@ -1,6 +1,7 @@
 import { normalizeLogin, SECTION_LABELS, type SectionKey } from '../../src/domain/settings.ts';
 import type { PlayFailure } from '../../src/server/play.ts';
 import type { AppStatus } from '../../src/status.ts';
+import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
 
@@ -154,4 +155,55 @@ export function sessionLine(s: SessionSummary): string {
 export function playMessage(r: { ok: boolean; reason?: PlayFailure; message?: string }): string {
   if (r.ok) return 'De testcredits spelen nu af in OBS.';
   return r.message || 'Afspelen mislukt.';
+}
+
+const DATE_PARTS = new Intl.DateTimeFormat('nl-NL', {
+  timeZone: 'Europe/Amsterdam',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+/** `6 dec 2026`. Same approach as formatDateTime: built from parts, dots stripped. An invalid date is returned as given. */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const p: Record<string, string> = {};
+  for (const part of DATE_PARTS.formatToParts(date)) p[part.type] = part.value.replace(/\./g, '');
+  return `${p.day} ${p.month} ${p.year}`;
+}
+
+export function donolinkDot(s: DonoLinkState): 'ok' | 'warn' | 'bad' | 'off' {
+  if (s === 'connected') return 'ok';
+  if (s === 'expiring' || s === 'checking') return 'warn';
+  if (s === 'not_configured') return 'off';
+  return 'bad';
+}
+
+export function donolinkLabel(s: DonoLinkState, info: DonoLinkInfo | null): string {
+  switch (s) {
+    case 'not_configured':
+      return 'Niet ingesteld';
+    case 'checking':
+      return 'Controleren';
+    case 'connected':
+      return info?.name ? `Gekoppeld als ${info.name}` : 'Gekoppeld';
+    case 'expiring': {
+      const days = info?.daysLeft;
+      return days === null || days === undefined ? 'Sleutel verloopt binnenkort' : `Sleutel verloopt over ${days} ${days === 1 ? 'dag' : 'dagen'}`;
+    }
+    case 'missing_scopes':
+      return `Sleutel mist rechten: ${(info?.missingScopes ?? []).join(', ')}`;
+    case 'invalid_key':
+      return 'Sleutel ongeldig of verlopen';
+    case 'error':
+      return 'DonoLink niet bereikbaar';
+  }
+}
+
+/** Detail line under the DonoLink row: the key prefix (never the key) and its expiry date. */
+export function donolinkDetail(info: DonoLinkInfo | null): string | null {
+  if (!info?.keyPrefix) return null;
+  const base = `Sleutel ${info.keyPrefix}…`;
+  return info.expiresAt ? `${base} verloopt op ${formatDate(info.expiresAt)}` : base;
 }

@@ -123,7 +123,7 @@ h3 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.75rem; }
 .field.inline { display: flex; align-items: center; gap: 0.5rem; flex-direction: row-reverse; justify-content: flex-end; }
 .field label { color: var(--muted); font-size: 0.85rem; }
 .field.inline label { color: var(--text); font-size: 0.95rem; }
-.field input[type="text"], .field input[type="number"], .field textarea {
+.field input[type="text"], .field input[type="number"], .field input[type="password"], .field textarea {
   background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   padding: 0.5rem 0.7rem; font: inherit; width: 100%;
 }
@@ -155,3 +155,11 @@ button.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 button.button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--line); margin-top: 1rem; }
 
 .snapshot-text { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.5rem; margin-top: 1rem; font: inherit; }
+
+.dl-main { flex: 1 1 auto; min-width: 0; }
+.dl-form { display: flex; align-items: flex-end; gap: 0.75rem; margin-top: 0.6rem; max-width: 28rem; }
+.dl-form[hidden], .dl-main [hidden] { display: none; }
+.dl-form .field { flex: 1 1 auto; }
+.dl-form button.button { margin: 0; }
+.row .value button.button { margin: 0; }
+.section-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.85rem; }
