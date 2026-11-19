@@ -91,3 +91,11 @@ h2 { font-size: 1.5rem; font-weight: 600; margin: 0 0 1.5rem; }
 .counts b { color: var(--text); font-weight: 600; }
 
 .error { color: var(--bad); margin-top: 1rem; }
+
+.rows.stale { opacity: 0.45; }
+
+#tabs a:focus-visible,
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

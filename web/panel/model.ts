@@ -58,10 +58,12 @@ const PARTS = new Intl.DateTimeFormat('nl-NL', {
 
 /**
  * `do 19 nov 21:36`. Independent of the machine's locale and timezone. Built from parts so the
- * comma Intl puts before the time (and any abbreviation dots) never show up.
+ * comma Intl puts before the time (and any abbreviation dots) never show up. An invalid date is returned as given.
  */
 export function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
   const p: Record<string, string> = {};
-  for (const part of PARTS.formatToParts(new Date(iso))) p[part.type] = part.value.replace(/\./g, '');
+  for (const part of PARTS.formatToParts(date)) p[part.type] = part.value.replace(/\./g, '');
   return `${p.weekday} ${p.day} ${p.month} ${p.hour}:${p.minute}`;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, formatDateTime, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { AppStatus } from '../../src/status.ts';
 
@@ -76,4 +76,16 @@ test('getJson throws ApiError with the server message on a non-OK status', async
     getJson('/api/status', fakeFetch({ status: 500, body: 'Er ging iets mis', type: 'text/plain' })),
     (e: unknown) => e instanceof ApiError && e.message === 'Er ging iets mis',
   );
+});
+
+test('formatDateTime returns an invalid date as given', () => {
+  assert.equal(formatDateTime('niet-een-datum'), 'niet-een-datum');
+  assert.equal(formatDateTime(''), '');
+});
+
+test('tabFromHash maps known tabs and falls back to status', () => {
+  assert.equal(tabFromHash('#vormgeving'), 'vormgeving');
+  assert.equal(tabFromHash('testen'), 'testen');
+  assert.equal(tabFromHash(''), 'status');
+  assert.equal(tabFromHash('#onbekend'), 'status');
 });

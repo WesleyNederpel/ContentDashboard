@@ -108,11 +108,13 @@ function showStatus(): void {
       const s = await getJson<StatusPayload>('/api/status');
       if (my !== generation) return;
       err.hidden = true;
+      rows.classList.remove('stale');
       renderStatus(rows, s);
     } catch (e) {
       if (my !== generation) return;
       err.textContent = e instanceof Error ? e.message : 'De app is niet bereikbaar.';
       err.hidden = false;
+      rows.classList.add('stale'); // old values must not look current
     }
     if (my === generation) timer = window.setTimeout(tick, POLL_MS);
   };

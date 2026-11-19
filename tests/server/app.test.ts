@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +37,10 @@ async function setup(authOver: Partial<Record<string, unknown>> = {}, ytOver: Pa
   mkdirSync(join(webRoot, 'chat'));
   writeFileSync(join(webRoot, 'chat', 'index.html'), '<!doctype html><title>Chat</title>');
   mkdirSync(join(webRoot, 'panel'));
-  writeFileSync(join(webRoot, 'panel', 'index.html'), '<!doctype html><title>Paneel</title>');
+  // the real page, so the test sees the asset paths it references; the build puts the assets next to it
+  copyFileSync(join(process.cwd(), 'web', 'panel', 'index.html'), join(webRoot, 'panel', 'index.html'));
+  copyFileSync(join(process.cwd(), 'web', 'panel', 'panel.css'), join(webRoot, 'panel', 'panel.css'));
+  writeFileSync(join(webRoot, 'panel', 'main.js'), 'export {};');
   writeFileSync(join(dir, 'secret.txt'), 'buiten webRoot');
   const dbPath = join(dir, 'credits.db');
   const store = Store.open(dbPath);
@@ -653,7 +656,21 @@ test('GET /paneel and /paneel/ serve panel/index.html', async () => {
   for (const p of ['/paneel', '/paneel/', '/paneel?x=1']) {
     const res = await get(t.port, p);
     assert.equal(res.status, 200, p);
-    assert.match(res.body, /<title>Paneel<\/title>/);
+    assert.match(res.body, /<title>Credits-paneel<\/title>/);
+  }
+});
+
+test('the assets referenced by /paneel are served with the right content type', async () => {
+  const t = await setup();
+  const page = await get(t.port, '/paneel');
+  const refs = [...page.body.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+  assert.ok(refs.length >= 2, 'page references its css and js');
+  const types: Record<string, RegExp> = { '.css': /^text\/css/, '.js': /^text\/javascript/ };
+  for (const ref of refs) {
+    const res = await get(t.port, ref);
+    assert.equal(res.status, 200, ref);
+    const ext = ref.slice(ref.lastIndexOf('.'));
+    assert.match(String(res.headers['content-type']), types[ext]!, ref);
   }
 });
 
