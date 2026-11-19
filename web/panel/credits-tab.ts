@@ -2,7 +2,7 @@ import { FIELD_LABELS, type CreditsSettings, type SectionSetting } from '../../s
 import type { DonoLinkState } from '../../src/donolink/link.ts';
 import { getJson } from './api.ts';
 import { el, field, saveControls } from './form.ts';
-import { moveItem, parseExcluded, sectionLabel } from './model.ts';
+import { donationsNote, moveItem, parseExcluded, sectionLabel } from './model.ts';
 
 function textInput(value: string, onInput: (v: string) => void, max: number): HTMLInputElement {
   const i = el('input');
@@ -139,6 +139,8 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
     const titleField = field('Titel', title, 'field grow', sectionLabel(s.key));
 
     row.append(handle, name, enabledField, limitField, titleField);
+    const note = s.key === 'donations' ? donationsNote(donolink) : null;
+    if (note) row.append(el('p', 'section-note', note));
     return row;
   }
 

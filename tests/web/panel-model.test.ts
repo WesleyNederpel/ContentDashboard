@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, donolinkDetail, donolinkDot, donolinkLabel, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, donolinkDetail, donolinkDot, donolinkLabel, donationsNote, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
@@ -209,4 +209,12 @@ test('donolinkDetail shows the key prefix and expiry', () => {
   assert.equal(donolinkDetail(dlInfo({ expiresAt: null })), 'Sleutel dl_live_123456789…');
   assert.equal(donolinkDetail(null), null);
   assert.equal(donolinkDetail(dlInfo({ keyPrefix: null })), null);
+});
+
+test('donationsNote only appears when DonoLink is not configured', () => {
+  assert.equal(donationsNote('not_configured'), 'Werkt pas na het koppelen van DonoLink (Status).');
+  for (const s of ['checking', 'connected', 'expiring', 'missing_scopes', 'invalid_key', 'error'] as const) {
+    assert.equal(donationsNote(s), null, s);
+  }
+  assert.equal(donationsNote(null), null);
 });

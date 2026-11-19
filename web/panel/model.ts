@@ -207,3 +207,8 @@ export function donolinkDetail(info: DonoLinkInfo | null): string | null {
   const base = `Sleutel ${info.keyPrefix}…`;
   return info.expiresAt ? `${base} verloopt op ${formatDate(info.expiresAt)}` : base;
 }
+
+/** Note under the Donateurs section row on the Credits tab; null when DonoLink is usable or its state is unknown. */
+export function donationsNote(s: DonoLinkState | null): string | null {
+  return s === 'not_configured' ? 'Werkt pas na het koppelen van DonoLink (Status).' : null;
+}
