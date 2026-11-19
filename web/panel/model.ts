@@ -201,10 +201,10 @@ export function donolinkLabel(s: DonoLinkState, info: DonoLinkInfo | null): stri
   }
 }
 
-/** Detail line under the DonoLink row: the key prefix (never the key) and its expiry date. */
+/** Detail line under the DonoLink row: the key prefix (never the key; the server already ends it with an ellipsis) and its expiry date. */
 export function donolinkDetail(info: DonoLinkInfo | null): string | null {
   if (!info?.keyPrefix) return null;
-  const base = `Sleutel ${info.keyPrefix}…`;
+  const base = `Sleutel ${info.keyPrefix}`;
   return info.expiresAt ? `${base} verloopt op ${formatDate(info.expiresAt)}` : base;
 }
 

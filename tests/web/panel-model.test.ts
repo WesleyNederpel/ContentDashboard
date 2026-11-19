@@ -171,7 +171,7 @@ test('playMessage for ok, for each reason with a message, and without a message'
 
 const dlInfo = (o: Partial<DonoLinkInfo> = {}): DonoLinkInfo => ({
   name: 'Wesley',
-  keyPrefix: 'dl_live_123456789',
+  keyPrefix: 'dl_live_123456789…',
   expiresAt: '2026-12-06T12:00:00.000Z',
   daysLeft: 20,
   missingScopes: [],
