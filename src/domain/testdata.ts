@@ -1,14 +1,14 @@
 import type { Store } from '../db/store.ts';
-import type { Person } from './types.ts';
+import type { Follower, Person } from './types.ts';
+
+const LONG = 'Maximiliaan_De_Grote_Streamfan_NL_2024'.padEnd(40, 'x').slice(0, 40); // exactly 40 characters
+const EMOJI = 'Vuurvlieg \u{1F525}\u{1F680}\u{1F389}';
 
 /** Writes fictitious demo data (chat, subs, giftsubs, Bits) into a session. `end` is the last moment of the stream. */
 export function fillDemoData(store: Store, sessionId: number, end: Date): void {
   const id = sessionId;
   const at = (minutesAgo: number) => new Date(end.getTime() - minutesAgo * 60_000);
   const person = (name: string): Person => ({ id: `demo-${name}`, login: name.toLowerCase(), name });
-
-  const LONG = 'Maximiliaan_De_Grote_Streamfan_NL_2024'.padEnd(40, 'x').slice(0, 40); // exactly 40 characters
-  const EMOJI = 'Vuurvlieg \u{1F525}\u{1F680}\u{1F389}';
 
   const chatters: Array<[string, number]> = [
     [LONG, 240],
@@ -71,4 +71,21 @@ export function createTestSession(store: Store, now: Date): number {
     store.closeSession(id, now);
     return id;
   });
+}
+
+/** Fictitious followers inside the demo session (the last 180 minutes before `end`), at distinct minutes. */
+export function demoFollowers(end: Date): Follower[] {
+  const make = (name: string, minutesAgo: number): Follower => ({
+    userId: `demo-follow-${name}`,
+    login: name.toLowerCase(),
+    name,
+    followedAt: new Date(end.getTime() - minutesAgo * 60_000),
+  });
+  return [
+    make('NieuweVolger', 12),
+    make(EMOJI, 33),
+    make('KijkerKees', 58),
+    make(LONG, 84),
+    make('StilleMeelezer', 121),
+  ];
 }

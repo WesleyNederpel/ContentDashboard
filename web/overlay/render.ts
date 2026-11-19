@@ -37,7 +37,8 @@ function renderSection(doc: Document, section: CreditsSection): HTMLElement {
     for (const row of section.rows) {
       const line = el(doc, 'div', 'row');
       if (row.rank !== undefined) line.append(el(doc, 'span', 'rank', String(row.rank)));
-      line.append(el(doc, 'span', 'name', row.name), el(doc, 'span', 'detail', row.detail));
+      line.append(el(doc, 'span', 'name', row.name));
+      if (row.detail !== '') line.append(el(doc, 'span', 'detail', row.detail));
       wrap.append(line);
     }
     return wrap;

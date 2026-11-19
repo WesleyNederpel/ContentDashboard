@@ -9,7 +9,7 @@ import {
   resubDetail,
 } from '../shared/format.ts';
 import { DEFAULT_BOTS, type CreditsSettings, type CreditsStyle, type SectionKey } from './settings.ts';
-import type { ChatCountRow, EventRow, PaidType, SessionRow } from './types.ts';
+import type { ChatCountRow, EventRow, Follower, PaidType, SessionRow } from './types.ts';
 
 export interface CreditsRow {
   rank?: number;
@@ -75,6 +75,7 @@ export function buildCredits(input: {
   session: SessionRow | null;
   chat: ChatCountRow[];
   events: EventRow[];
+  followers?: Follower[];
   settings: CreditsSettings;
   ownLogin: string;
   now: Date;
@@ -105,6 +106,17 @@ export function buildCredits(input: {
           })
           .map((c) => ({ name: c.name, total: c.count, at: c.lastAt.getTime() }));
         rows = rank(entries, setting.limit, chatDetail);
+        break;
+      }
+      case 'followers': {
+        // Every follower is shown: the stored limit is meaningless here.
+        rows = (input.followers ?? [])
+          .filter((f) => {
+            const login = f.login.toLowerCase();
+            return login !== own && !botLogins.has(login);
+          })
+          .sort((a, b) => b.followedAt.getTime() - a.followedAt.getTime() || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+          .map((f) => ({ name: f.name, detail: '' }));
         break;
       }
       case 'subs': {

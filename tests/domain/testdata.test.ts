@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../../src/db/store.ts';
-import { createTestSession } from '../../src/domain/testdata.ts';
+import { createTestSession, demoFollowers } from '../../src/domain/testdata.ts';
 
 const NOW = new Date('2026-11-19T20:00:00Z');
 
@@ -52,4 +52,14 @@ test('createTestSession is atomic: when filling throws midway no test session re
   } finally {
     store.close();
   }
+});
+
+test('demoFollowers gives a handful of followers inside the last 180 minutes, with a 40-char name and an emoji name', () => {
+  const list = demoFollowers(NOW);
+  assert.ok(list.length >= 4 && list.length <= 8);
+  const start = NOW.getTime() - 180 * 60_000;
+  for (const f of list) assert.ok(f.followedAt.getTime() > start && f.followedAt.getTime() <= NOW.getTime());
+  assert.equal(new Set(list.map((f) => f.userId)).size, list.length);
+  assert.ok(list.some((f) => f.name.length === 40), 'long name');
+  assert.ok(list.some((f) => /\p{Extended_Pictographic}/u.test(f.name)), 'emoji name');
 });

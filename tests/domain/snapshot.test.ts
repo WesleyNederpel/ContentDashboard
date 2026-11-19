@@ -4,7 +4,7 @@ import { Store } from '../../src/db/store.ts';
 import { DEFAULT_SETTINGS, loadSettings, type CreditsSettings } from '../../src/domain/settings.ts';
 import { buildCredits, selectSnapshotSession } from '../../src/domain/snapshot.ts';
 import { formatEuro } from '../../src/shared/format.ts';
-import type { ChatCountRow, EventRow, PaidType, Person, SessionRow } from '../../src/domain/types.ts';
+import type { ChatCountRow, EventRow, Follower, PaidType, Person, SessionRow } from '../../src/domain/types.ts';
 
 const NOW = new Date('2026-01-01T23:00:00.000Z');
 const session: SessionRow = {
@@ -44,12 +44,13 @@ function defaults(): CreditsSettings {
   return loadSettings(Store.open(':memory:'));
 }
 function build(
-  over: { chat?: ChatCountRow[]; events?: EventRow[]; settings?: CreditsSettings; session?: SessionRow | null } = {},
+  over: { chat?: ChatCountRow[]; events?: EventRow[]; followers?: Follower[]; settings?: CreditsSettings; session?: SessionRow | null } = {},
 ) {
   return buildCredits({
     session: over.session === undefined ? session : over.session,
     chat: over.chat ?? [],
     events: over.events ?? [],
+    followers: over.followers,
     settings: over.settings ?? defaults(),
     ownLogin: OWN,
     now: NOW,
@@ -346,4 +347,44 @@ test('a viewer with a gifted sub and a later own sub shows once, with the latest
   const settings = { ...defaults(), includeGiftedInSubs: true };
   const p = build({ settings, events: [ev('sub', anna, 1, 1, { gifted: true }), ev('resub', anna, 2, 5)] });
   assert.deepEqual(rowsOf(p, 'subs'), [{ name: 'Anna', detail: '2 maanden' }]);
+});
+
+function follower(login: string, min: number, name = login[0]!.toUpperCase() + login.slice(1)): Follower {
+  return { userId: `id-${login}`, login, name, followedAt: at(min) };
+}
+
+test('followers section lists every follower, newest first, display name only', () => {
+  const followers = Array.from({ length: 12 }, (_, i) => follower(`volger${i}`, i));
+  const settings = defaults();
+  assert.equal(settings.sections.find((s) => s.key === 'followers')?.limit, 0);
+  const p = build({ followers, settings });
+  const s = p.sections.find((x) => x.key === 'followers');
+  assert.ok(s && 'rows' in s);
+  assert.equal(s.title, 'NIEUWE VOLGERS');
+  assert.equal(s.rows.length, 12);
+  assert.equal(s.rows[0]!.name, 'Volger11');
+  for (const r of s.rows) assert.deepEqual(r, { name: r.name, detail: '' });
+  assert.ok(s.rows.every((r) => !('rank' in r)));
+});
+
+test('followers skips the broadcaster, default bots and extra excluded accounts (case-insensitive)', () => {
+  const settings = { ...defaults(), extraExcluded: ['spammer'] };
+  const p = build({
+    followers: [follower('WesleyNederpel', 1), follower('nightbot', 2), follower('Spammer', 3), follower('echte', 4)],
+    settings,
+  });
+  assert.deepEqual(rowsOf(p, 'followers'), [{ name: 'Echte', detail: '' }]);
+});
+
+test('followers section is left out when disabled or when the list is empty', () => {
+  assert.equal(build({ followers: [] }).sections.some((s) => s.key === 'followers'), false);
+  assert.equal(build().sections.some((s) => s.key === 'followers'), false);
+  const settings = defaults();
+  settings.sections = settings.sections.map((s) => (s.key === 'followers' ? { ...s, enabled: false } : s));
+  assert.equal(build({ followers: [follower('a', 1)], settings }).sections.some((s) => s.key === 'followers'), false);
+});
+
+test('equal followedAt sorts by name', () => {
+  const p = build({ followers: [follower('zed', 5), follower('anna', 5), follower('mo', 5)] });
+  assert.deepEqual(rowsOf(p, 'followers').map((r) => r.name), ['Anna', 'Mo', 'Zed']);
 });

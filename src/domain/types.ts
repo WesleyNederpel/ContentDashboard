@@ -55,3 +55,10 @@ export interface EventMeta {
   messageId: string;
   timestamp: Date;
 }
+
+export interface Follower {
+  userId: string;
+  login: string;
+  name: string;
+  followedAt: Date;
+}
