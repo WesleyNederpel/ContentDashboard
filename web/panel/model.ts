@@ -41,6 +41,13 @@ export function twitchLabel(s: AppStatus['twitch']): string {
   return TWITCH[s];
 }
 
+/** Detail line under the Twitch status row; hints at re-linking when the followers scope is missing. */
+export function twitchDetail(login: string | null, state: AppStatus['twitch'], followersScope: boolean): string | null {
+  if (!login) return null;
+  const base = `Ingelogd als ${login}`;
+  return state === 'connected' && !followersScope ? `${base}. Opnieuw koppelen nodig voor Nieuwe volgers.` : base;
+}
+
 export function youtubeLabel(s: AppStatus['youtube']): string {
   return YOUTUBE[s];
 }

@@ -5,9 +5,9 @@ import { showCredits } from './credits-tab.ts';
 import { showData } from './data-tab.ts';
 import { showStyle } from './style-tab.ts';
 import { showTest } from './test-tab.ts';
-import { TABS, TAB_LABELS, connectLabel, formatDateTime, tabFromHash, twitchLabel, youtubeLabel, type TabId } from './model.ts';
+import { TABS, TAB_LABELS, connectLabel, formatDateTime, tabFromHash, twitchDetail, twitchLabel, youtubeLabel, type TabId } from './model.ts';
 
-type StatusPayload = AppStatus & { session: SessionSummary | null };
+type StatusPayload = AppStatus & { twitchFollowers: boolean; session: SessionSummary | null };
 type Dot = 'ok' | 'warn' | 'bad' | 'off';
 
 const POLL_MS = 5000;
@@ -83,11 +83,10 @@ function sessionRow(session: SessionSummary | null): HTMLElement {
 }
 
 function renderStatus(root: HTMLElement, s: StatusPayload): void {
-  const twitchDetail = s.twitchLogin ? `Ingelogd als ${s.twitchLogin}` : null;
   const overlay = s.overlayClients > 0 ? `Verbonden (${s.overlayClients})` : 'Niet verbonden';
   const chat = s.chatClients > 0 ? `Verbonden (${s.chatClients})` : 'Niet verbonden';
   root.replaceChildren(
-    row('Twitch', twitchDetail, twitchDot(s.twitch), twitchLabel(s.twitch), connectButton(connectLabel(s.twitch), '/auth/twitch')),
+    row('Twitch', twitchDetail(s.twitchLogin, s.twitch, s.twitchFollowers), twitchDot(s.twitch), twitchLabel(s.twitch), connectButton(connectLabel(s.twitch), '/auth/twitch')),
     row('YouTube', null, youtubeDot(s.youtube), youtubeLabel(s.youtube), connectButton(connectLabel(s.youtube), '/auth/youtube')),
     row('Overlay in OBS', null, s.overlayClients > 0 ? 'ok' : 'off', overlay),
     row('Chat-vensters', null, s.chatClients > 0 ? 'ok' : 'off', chat),

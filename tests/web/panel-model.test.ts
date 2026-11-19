@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
@@ -113,10 +113,17 @@ test('parseExcluded normalizes @Name, commas, spaces and duplicates', () => {
 });
 
 test('sectionLabel covers every SectionKey', () => {
-  const keys: SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations'];
+  const keys: SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations', 'followers'];
   assert.deepEqual(keys.map(sectionLabel), [
-    'Actiefste chatters', 'Nieuwste Subs', 'Giftsub-supporters', 'Bits-donateurs', 'Donateurs (DonoLink)',
+    'Actiefste chatters', 'Nieuwste Subs', 'Giftsub-supporters', 'Bits-donateurs', 'Donateurs (DonoLink)', 'Nieuwe volgers',
   ]);
+});
+
+test('twitchDetail adds the re-link hint only when connected without the followers scope', () => {
+  assert.equal(twitchDetail('wesleynederpel', 'connected', false), 'Ingelogd als wesleynederpel. Opnieuw koppelen nodig voor Nieuwe volgers.');
+  assert.equal(twitchDetail('wesleynederpel', 'connected', true), 'Ingelogd als wesleynederpel');
+  assert.equal(twitchDetail('wesleynederpel', 'needs_login', false), 'Ingelogd als wesleynederpel');
+  assert.equal(twitchDetail(null, 'needs_login', false), null);
 });
 
 test('previewScale scales the 1920 wide overlay to the container and never goes below 0.1', () => {

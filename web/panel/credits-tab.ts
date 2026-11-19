@@ -114,21 +114,25 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
     });
     const enabledField = field('aan', enabled, 'field inline');
 
-    const limit = el('input');
-    limit.type = 'number';
-    limit.min = '1';
-    limit.max = '10';
-    limit.step = '1';
-    limit.value = String(s.limit);
-    limit.addEventListener('input', () => {
-      s.limit = limit.value === '' ? Number.NaN : Number(limit.value);
-    });
-    const limitField = field('Aantal', limit, 'field narrow', sectionLabel(s.key));
+    // Nieuwe volgers shows everyone, so it has no Aantal field (the flex row stays aligned without it).
+    let limitField: HTMLElement | null = null;
+    if (s.key !== 'followers') {
+      const limit = el('input');
+      limit.type = 'number';
+      limit.min = '1';
+      limit.max = '10';
+      limit.step = '1';
+      limit.value = String(s.limit);
+      limit.addEventListener('input', () => {
+        s.limit = limit.value === '' ? Number.NaN : Number(limit.value);
+      });
+      limitField = field('Aantal', limit, 'field narrow', sectionLabel(s.key));
+    }
 
     const title = textInput(s.title, (v) => { s.title = v; }, 60);
     const titleField = field('Titel', title, 'field grow', sectionLabel(s.key));
 
-    row.append(handle, name, enabledField, limitField, titleField);
+    row.append(handle, name, enabledField, ...(limitField ? [limitField] : []), titleField);
     return row;
   }
 

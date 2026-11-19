@@ -1,6 +1,6 @@
 # Stream End-Credits
 
-Lokale app die stream-eindcredits voor een Twitch-streamer maakt, met chat, subs, giftsubs en Bits. Alles draait op `127.0.0.1:4790`.
+Lokale app die stream-eindcredits voor een Twitch-streamer maakt, met chat, subs, giftsubs, Bits en nieuwe volgers. Alles draait op `127.0.0.1:4790`.
 
 ## Twitch-app koppelen
 
@@ -37,8 +37,8 @@ Status: <http://127.0.0.1:4790/api/status>. Overlay: <http://127.0.0.1:4790/over
 
 Open <http://127.0.0.1:4790/paneel> om de app te beheren. Het paneel heeft vijf tabs:
 
-- **Status**: toont of Twitch, YouTube, de overlay en de chat-vensters verbonden zijn, plus de open sessie met tellingen. Met "Koppelen" of "Opnieuw koppelen" log je in bij Twitch of YouTube.
-- **Credits**: sleep de secties in een andere volgorde, zet ze aan of uit en stel het aantal en de titel per sectie in. Ook de openings- en sluitingsteksten, de Giftsub-ontvangers in de Subs-lijst en extra uitgesloten accounts stel je hier in.
+- **Status**: toont of Twitch, YouTube, de overlay en de chat-vensters verbonden zijn, plus de open sessie met tellingen. Met "Koppelen" of "Opnieuw koppelen" log je in bij Twitch of YouTube. Bestaande installaties klikken één keer op "Opnieuw koppelen" bij Twitch om Nieuwe volgers toe te staan (`moderator:read:followers`); tot die tijd blijft die sectie weg uit de credits.
+- **Credits**: sleep de secties in een andere volgorde, zet ze aan of uit en stel het aantal en de titel per sectie in (Nieuwe volgers toont iedereen en heeft geen aantal). Ook de openings- en sluitingsteksten, de Giftsub-ontvangers in de Subs-lijst en extra uitgesloten accounts stel je hier in.
 - **Vormgeving**: accentkleur, scrolsnelheid, breedte van de kolom, kant van het scherm (links of rechts), donkerte van de achtergrond en ruimte tussen secties, met een voorbeeld dat direct meebeweegt.
 - **Gegevens**: bekijk de sessies en de credits die getoond zijn, sluit de huidige sessie af of start een nieuwe.
 - **Testen**: een voorbeeld met testgegevens en je opgeslagen instellingen. "Speel af in OBS" speelt de testcredits over je scene, maar alleen als `Ending` live in Program staat en OBS niet streamt. Testgegevens komen nooit in je echte credits.
