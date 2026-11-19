@@ -11,6 +11,8 @@ interface SessionDetail {
 
 const CLOSE_CONFIRM = 'Dit sluit de huidige sessie. Doorgaan?';
 const START_CONFIRM = 'Hiermee start een nieuwe sessie; een open sessie wordt eerst gesloten. Doorgaan?';
+const START_CONFIRM_LIVE =
+  'Er loopt nu een stream. Hiermee start een nieuwe sessie; de huidige sessie wordt eerst gesloten en de eindcredits bevatten dan alleen het deel na deze klik. Doorgaan?';
 
 function message(e: unknown): string {
   return e instanceof ApiError ? e.message : 'De app is niet bereikbaar.';
@@ -114,7 +116,7 @@ export function showData(root: HTMLElement, token: number, current: () => number
     }
     const start = el('button', 'button', 'Nieuwe sessie starten');
     start.type = 'button';
-    start.addEventListener('click', () => void act('/api/sessions', START_CONFIRM));
+    start.addEventListener('click', () => void act('/api/sessions', open?.origin === 'stream_online' ? START_CONFIRM_LIVE : START_CONFIRM));
     buttons.append(start);
     controls.append(left, buttons);
     top.replaceChildren(controls);
