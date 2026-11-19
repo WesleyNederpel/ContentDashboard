@@ -111,7 +111,11 @@ h3 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.75rem; }
 .section-row.over { border-color: var(--accent); }
 .section-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .handle { cursor: grab; color: var(--muted); user-select: none; padding: 0.4rem 0.3rem; align-self: center; letter-spacing: -0.15em; }
-.section-name { font-weight: 600; min-width: 11rem; align-self: center; }
+.section-name { font-weight: 600; flex: 0 0 11rem; align-self: center; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.section-row .field.inline { align-self: center; }
+.field.narrow { flex: 0 0 5.5rem; width: 5.5rem; }
+@media (max-width: 37.5rem) { .section-name { flex: 1 1 auto; } .section-row .field.grow { flex-basis: 100%; } }
 
 .field { display: grid; gap: 0.3rem; }
 .field.grow { flex: 1 1 14rem; }

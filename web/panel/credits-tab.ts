@@ -14,12 +14,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 let uid = 0;
 
 /** A real <label> tied to the control it wraps; returns the wrapper. */
-function field(labelText: string, input: HTMLInputElement | HTMLTextAreaElement, className = 'field'): HTMLElement {
+function field(labelText: string, input: HTMLInputElement | HTMLTextAreaElement, className = 'field', srExtra?: string): HTMLElement {
   const id = `credits-f${++uid}`;
   input.id = id;
   const wrap = el('div', className);
   const label = el('label', undefined, labelText);
   label.htmlFor = id;
+  if (srExtra) label.append(el('span', 'sr-only', `, ${srExtra}`));
   wrap.append(label, input);
   return wrap;
 }
@@ -118,9 +119,11 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
       if (from >= 0) move(from, index);
     });
     row.addEventListener('keydown', (e) => {
-      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      if (e.target !== row || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       e.preventDefault();
-      move(index, index + (e.key === 'ArrowUp' ? -1 : 1), true);
+      const to = index + (e.key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= sections.length) return;
+      move(index, to, true);
     });
 
     const name = el('div', 'section-name', sectionLabel(s.key));
@@ -142,10 +145,10 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
     limit.addEventListener('input', () => {
       s.limit = limit.value === '' ? Number.NaN : Number(limit.value);
     });
-    const limitField = field(`Aantal personen, ${sectionLabel(s.key)}`, limit, 'field narrow');
+    const limitField = field('Aantal', limit, 'field narrow', sectionLabel(s.key));
 
     const title = textInput(s.title, (v) => { s.title = v; }, 60);
-    const titleField = field(`Titel, ${sectionLabel(s.key)}`, title, 'field grow');
+    const titleField = field('Titel', title, 'field grow', sectionLabel(s.key));
 
     row.append(handle, name, enabledField, limitField, titleField);
     return row;
