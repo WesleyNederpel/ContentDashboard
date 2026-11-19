@@ -159,7 +159,7 @@ export const FIELD_LABELS = {
   closingTitle: 'Sluitingstitel',
   closingSubtitle: 'Sluitingsondertitel',
   accent: 'Accentkleur',
-  speedPxPerSec: 'Scrolsnelheid',
+  speedPxPerSec: 'Scrollsnelheid',
   widthPct: 'Breedte van de kolom',
   side: 'Kant van het scherm',
   backdropOpacity: 'Achtergrond donkerte',
