@@ -33,6 +33,18 @@ npm start
 
 Status: <http://127.0.0.1:4790/api/status>. Overlay: <http://127.0.0.1:4790/overlay>.
 
+## Paneel
+
+Open <http://127.0.0.1:4790/paneel> om de app te beheren. Het paneel heeft vijf tabs:
+
+- **Status**: toont of Twitch, YouTube, de overlay en de chat-vensters verbonden zijn, plus de open sessie met tellingen. Met "Koppelen" of "Opnieuw koppelen" log je in bij Twitch of YouTube.
+- **Credits**: sleep de secties in een andere volgorde, zet ze aan of uit en stel het aantal en de titel per sectie in. Ook de openings- en sluitingsteksten, de Giftsub-ontvangers in de Subs-lijst en extra uitgesloten accounts stel je hier in.
+- **Vormgeving**: accentkleur, scrolsnelheid, breedte van de kolom, kant van het scherm (links of rechts), donkerte van de achtergrond en ruimte tussen secties, met een voorbeeld dat direct meebeweegt.
+- **Gegevens**: bekijk de sessies en de credits die getoond zijn, sluit de huidige sessie af of start een nieuwe.
+- **Testen**: een voorbeeld met testgegevens en je opgeslagen instellingen. "Speel af in OBS" speelt de testcredits over je scene, maar alleen als `Ending` live in Program staat en OBS niet streamt. Testgegevens worden nooit bewaard.
+
+Instellingen gelden vanaf de volgende keer dat de credits starten; een draaiende overlay verandert niet.
+
 ## OBS-instellingen
 
 - Scene `Ending`: kopie van `Fullcam` met een Browser Source `Credits`.
@@ -40,7 +52,7 @@ Status: <http://127.0.0.1:4790/api/status>. Overlay: <http://127.0.0.1:4790/over
 - Custom frame rate: **60**.
 - "Shutdown source when not visible": **uit**.
 - "Refresh browser when scene becomes active": **uit**.
-- Page permissions: minstens "Read access to OBS status information".
+- Page permissions: minstens "Read access to OBS status information". Staat dit lager, dan spelen testcredits uit het paneel nooit af.
 
 ### Chat
 
@@ -98,7 +110,8 @@ npm run build:web
 Start daarna de app opnieuw:
 
 ```
-powershell -ExecutionPolicy Bypass -File scriptsestart-autostart.ps1
+powershell -ExecutionPolicy Bypass -File scripts
+estart-autostart.ps1
 ```
 
 Of meld je af en weer aan. De taak in Taakplanner beëindigen werkt niet: dat stopt alleen het `conhost.exe`-proces van de taak, terwijl de supervisor en de app blijven draaien. Een nieuwe run wacht dan op de bezette poort. Het script stopt de supervisor en de app zelf en start de taak opnieuw.
