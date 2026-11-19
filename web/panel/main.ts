@@ -2,6 +2,7 @@ import type { AppStatus } from '../../src/status.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
 import { getJson } from './api.ts';
 import { showCredits } from './credits-tab.ts';
+import { showData } from './data-tab.ts';
 import { showStyle } from './style-tab.ts';
 import { TABS, TAB_LABELS, connectLabel, formatDateTime, tabFromHash, twitchLabel, youtubeLabel, type TabId } from './model.ts';
 
@@ -135,6 +136,7 @@ function route(): void {
   if (id === 'status') showStatus();
   else if (id === 'credits') showCredits(view, ++generation, () => generation);
   else if (id === 'vormgeving') showStyle(view, ++generation, () => generation);
+  else if (id === 'gegevens') showData(view, ++generation, () => generation);
   else showPlaceholder(id);
 }
 

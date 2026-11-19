@@ -1,5 +1,7 @@
 import { normalizeLogin, type SectionKey } from '../../src/domain/settings.ts';
 import type { AppStatus } from '../../src/status.ts';
+import type { SessionOrigin } from '../../src/domain/types.ts';
+import type { SessionSummary } from '../../src/domain/summary.ts';
 
 export const TABS = ['status', 'credits', 'vormgeving', 'gegevens', 'testen'] as const;
 export type TabId = (typeof TABS)[number];
@@ -107,4 +109,43 @@ export const OVERLAY_HEIGHT = 1080;
 /** Scale that fits the 1920 wide overlay into a container of the given width. Never below 0.1. */
 export function previewScale(containerWidth: number): number {
   return Math.max(0.1, containerWidth / OVERLAY_WIDTH);
+}
+
+const ORIGINS: Record<SessionOrigin, string> = {
+  stream_online: 'Stream',
+  implicit: 'Automatisch (vóór live)',
+  manual: 'Handmatig',
+  test: 'Test',
+};
+
+export function originLabel(o: SessionOrigin): string {
+  return ORIGINS[o];
+}
+
+const NUMBER = new Intl.NumberFormat('nl-NL');
+const CLOCK = new Intl.DateTimeFormat('nl-NL', {
+  timeZone: 'Europe/Amsterdam',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' });
+
+/** `do 19 nov 20:00 - 23:41 · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits`; an open session ends with `nu`. */
+export function sessionLine(s: SessionSummary): string {
+  let end = 'nu';
+  if (s.endedAt !== null) {
+    const started = new Date(s.startedAt);
+    const ended = new Date(s.endedAt);
+    const sameDay = !Number.isNaN(started.getTime()) && !Number.isNaN(ended.getTime()) && DAY.format(started) === DAY.format(ended);
+    end = sameDay ? CLOCK.format(ended) : formatDateTime(s.endedAt);
+  }
+  const n = (v: number): string => NUMBER.format(v);
+  return [
+    `${formatDateTime(s.startedAt)} - ${end}`,
+    `${n(s.chatters)} chatters`,
+    `${n(s.subs)} Subs`,
+    `${n(s.giftsubs)} Giftsubs`,
+    `${n(s.bits)} Bits`,
+  ].join(' · ');
 }

@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, formatDateTime, moveItem, parseExcluded, previewScale, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, formatDateTime, moveItem, originLabel, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
+import type { SessionOrigin } from '../../src/domain/types.ts';
+import type { SessionSummary } from '../../src/domain/summary.ts';
 import type { AppStatus } from '../../src/status.ts';
 
 const TWITCH: AppStatus['twitch'][] = ['connected', 'connecting', 'needs_login', 'not_configured', 'error'];
@@ -123,4 +125,28 @@ test('previewScale scales the 1920 wide overlay to the container and never goes 
   assert.equal(previewScale(0), 0.1);
   assert.equal(previewScale(-5), 0.1);
   assert.equal(previewScale(100), 0.1);
+});
+
+test('originLabel covers every origin', () => {
+  const origins: SessionOrigin[] = ['stream_online', 'implicit', 'manual', 'test'];
+  assert.deepEqual(origins.map(originLabel), ['Stream', 'Automatisch (vóór live)', 'Handmatig', 'Test']);
+});
+
+test('sessionLine formats closed and open sessions with nl-NL numbers and no — or –', () => {
+  const base: SessionSummary = {
+    id: 1,
+    startedAt: '2026-11-19T19:00:00.000Z',
+    endedAt: '2026-11-19T22:41:00.000Z',
+    origin: 'stream_online',
+    chatters: 37,
+    messages: 900,
+    subs: 4,
+    giftsubs: 10,
+    bits: 5300,
+  };
+  const closed = sessionLine(base);
+  assert.equal(closed, 'do 19 nov 20:00 - 23:41 · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits');
+  const open = sessionLine({ ...base, endedAt: null });
+  assert.equal(open, 'do 19 nov 20:00 - nu · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits');
+  assert.doesNotMatch(closed + open, /[—–]/);
 });
