@@ -165,7 +165,13 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
     now: deps.now,
     setTimer: deps.setTimer,
     clearTimer: deps.clearTimer,
-    log: deps.log,
+    log: {
+      ...deps.log,
+      // A requested stop ends the child on purpose: don't log it as a crash ("app exited, restarting").
+      error: (msg, data) => {
+        if (!stopping) deps.log.error(msg, data);
+      },
+    },
     onStopped: finishStop,
   });
 

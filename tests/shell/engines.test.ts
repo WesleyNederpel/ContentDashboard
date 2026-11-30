@@ -26,6 +26,7 @@ function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, 
   let clock = 0;
   const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
   const changes: EngineStatus[] = [];
+  const errors: string[] = [];
   const spec: EngineSpec = {
     name: 'live',
     port: 4790,
@@ -51,7 +52,7 @@ function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, 
     clearTimer: (h) => {
       (h as { cleared: boolean }).cleared = true;
     },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error: (m: string) => void errors.push(m) },
     onChange: (s) => changes.push(s),
   });
   const tick = () => new Promise((r) => setImmediate(r));
@@ -62,7 +63,7 @@ function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, 
     t.fn();
     await tick();
   };
-  return { engine, owner, clock: () => clock, children, timers, changes, tick, fire, advance: (ms: number) => (clock += ms) };
+  return { engine, errors, owner, clock: () => clock, children, timers, changes, tick, fire, advance: (ms: number) => (clock += ms) };
 }
 
 test('port owned by something else: port_in_use, spawn never called', async () => {
@@ -213,6 +214,7 @@ test('stop() when the child exits gracefully: resolves without killing', async (
   await p;
   assert.equal(c.killed, 0);
   assert.equal(s.engine.status().state, 'off');
+  assert.deepEqual(s.errors, [], 'a requested stop is not logged as a crash/restart');
 });
 
 test('stop() on a child without an IPC channel: force kill after 10 s', async () => {
