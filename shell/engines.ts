@@ -10,6 +10,10 @@ export interface EngineSpec {
   port: number;
   statusUrl: string;
   spawn(): ChildProcess;
+  /** Graceful stop. Default: an IPC `{type:'stop'}` message (the live engine). The clip engine closes its stdin. */
+  stop?(child: ChildProcess): void;
+  /** Force stop after STOP_FORCE_MS. Default: child.kill(). The clip engine kills its whole process tree. */
+  forceKill?(child: ChildProcess): void;
 }
 
 export interface EngineStatus {
@@ -220,11 +224,19 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
         return stopPromise;
       }
       try {
-        c.send?.({ type: 'stop' });
+        if (spec.stop) spec.stop(c);
+        else c.send?.({ type: 'stop' });
       } catch {
-        // No IPC channel: the force-kill below handles it.
+        // No IPC channel / closed pipe: the force-kill below handles it.
       }
-      const kill = deps.setTimer(() => c.kill(), STOP_FORCE_MS);
+      const kill = deps.setTimer(() => {
+        try {
+          if (spec.forceKill) spec.forceKill(c);
+          else c.kill();
+        } catch {
+          // Already gone.
+        }
+      }, STOP_FORCE_MS);
       void stopPromise.then(() => deps.clearTimer(kill));
       return stopPromise;
     },

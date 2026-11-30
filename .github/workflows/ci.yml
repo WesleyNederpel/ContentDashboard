@@ -16,3 +16,24 @@ jobs:
       - run: npm test
       - run: node --test "engines/live/tests/**/*.test.ts"
       - run: npm run typecheck
+  clip-engine:
+    # The clip engine's own Python tests (engines/clip/tests): the same suite as on the PCs. Tests that need models, a GPU
+    # or files that are not in the repo skip themselves (nothing is skipped by the workflow); data comes from tests/fixtures.
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: engines/clip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: .github/clip-ci-requirements.txt
+      - run: choco install ffmpeg --no-progress -y
+        shell: pwsh
+        working-directory: .
+      - run: python -m pip install -r ../../.github/clip-ci-requirements.txt
+      - run: python -B -m unittest
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'

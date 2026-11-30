@@ -5,10 +5,12 @@ import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
 import { createUpdater, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
 import type { IdleProbe } from './idle.ts';
-import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineStatus } from './engines.ts';
-import { liveEngineSpec } from './live-engine.ts';
-import { portOwner } from './ports.ts';
-import { liveProbe } from './probes.ts';
+import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineSpec, type EngineStatus } from './engines.ts';
+import { liveEngineSpec, type AppPaths } from './live-engine.ts';
+import { engineOwner, portOwner, type PortOwner } from './ports.ts';
+import { clipProbe, liveProbe } from './probes.ts';
+import { clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
+import { readSettings, settingsFile } from './settings.ts';
 import { isAuthUrl, isPanelFrameUrl } from './external-links.ts';
 
 const startHidden = process.argv.includes('--hidden');
@@ -18,9 +20,9 @@ let tray: TrayHandle | null = null;
 // Latest update line for the tray; applied when the tray is created later.
 let trayUpdateText = '';
 let quitting = false;
-// An update waits while a stream is live; later phases add "rendering", ...
-const idleProbes: IdleProbe[] = [liveProbe()];
-// Engines (live now, clip in Task 8); statuses are pushed to the UI on every change.
+// An update waits while a stream is live or a clip job (render, intake, fetch) is running.
+const idleProbes: IdleProbe[] = [liveProbe(), clipProbe()];
+// Engines (live and clip); statuses are pushed to the UI on every change.
 const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
@@ -33,8 +35,7 @@ function stopEngines(): Promise<void> {
   return stopAll(engines, STOP_ALL_MS, (fn, ms) => setTimeout(fn, ms));
 }
 
-function startEngines(): void {
-  const spec = liveEngineSpec({ isPackaged: app.isPackaged, appPath: app.getAppPath(), execPath: process.execPath });
+function launchEngine(spec: EngineSpec, owner: () => Promise<PortOwner>): void {
   const log = {
     info: (msg: string, meta?: Record<string, unknown>) => console.log(`[engine:${spec.name}] ${msg}`, meta ?? ''),
     warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[engine:${spec.name}] ${msg}`, meta ?? ''),
@@ -42,7 +43,7 @@ function startEngines(): void {
   };
   engines.push(
     startEngine(spec, {
-      portOwner: () => portOwner(spec.port, spec.statusUrl),
+      portOwner: owner,
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -53,6 +54,32 @@ function startEngines(): void {
       },
     }),
   );
+}
+
+function startEngines(): void {
+  const paths = { isPackaged: app.isPackaged, appPath: app.getAppPath(), execPath: process.execPath };
+  const spec = liveEngineSpec(paths);
+  launchEngine(spec, () => portOwner(spec.port, spec.statusUrl));
+  void startClipEngine(paths);
+}
+
+/** The clip engine needs the clipData setting and Python 3.12; without them it only shows why. The live engine never waits for it. */
+async function startClipEngine(paths: AppPaths): Promise<void> {
+  try {
+    const { clipData } = readSettings(settingsFile(app.getPath('userData')));
+    const plan = await planClipEngine({ clipData, findPython: () => findPython() });
+    if (quitting) return; // the app was quit while Python was being looked up
+    if (!plan.start) {
+      engineStatuses.set('clip', plan.status);
+      sendEnginesStatus();
+      return;
+    }
+    const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local');
+    launchEngine(clipEngineSpec(paths, plan.python, { clipData: plan.clipData, localAppData }), () => engineOwner(CLIP_PORT, CLIP_IDENTITY_URL));
+  } catch (err) {
+    engineStatuses.set('clip', { name: 'clip', state: 'crashed', reason: (err as Error).message });
+    sendEnginesStatus();
+  }
 }
 
 function showWindow(): void {

@@ -1,0 +1,4 @@
+numpy
+discord.py
+faster-whisper
+yt-dlp

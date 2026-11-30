@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { portOwner } from '../../shell/ports.ts';
+import { createServer as createHttpServer } from 'node:http';
+import { portOwner, engineOwner } from '../../shell/ports.ts';
 
 const URL = 'http://127.0.0.1:4790/api/status';
 
@@ -46,4 +47,47 @@ test('real defaults: a closed port is free, an open plain port is other', async 
     await new Promise((res) => srv.close(res));
   }
   assert.equal(await portOwner(port, `http://127.0.0.1:${port}/x`), 'free');
+});
+
+const ENGINE_URL = 'http://127.0.0.1:8765/api/engine';
+
+test('engine identity: only an answer with engine:true is ours', async () => {
+  const deps = (body: unknown) => ({ connect: async () => true, fetchOk: async () => false, fetchJson: async () => body });
+  assert.equal(await engineOwner(8765, ENGINE_URL, deps({ engine: true, code: 'code-dir' })), 'ours');
+  assert.equal(await engineOwner(8765, ENGINE_URL, deps({ engine: false })), 'other');
+  assert.equal(await engineOwner(8765, ENGINE_URL, deps(null)), 'other', 'an old dashboard answers 404: not ours');
+  assert.equal(await engineOwner(8765, ENGINE_URL, deps('engine')), 'other');
+});
+
+test('engine identity: a free port is free and nothing is fetched', async () => {
+  let fetched = 0;
+  const r = await engineOwner(8765, ENGINE_URL, {
+    connect: async () => false,
+    fetchOk: async () => true,
+    fetchJson: async () => {
+      fetched++;
+      return { engine: true };
+    },
+  });
+  assert.equal(r, 'free');
+  assert.equal(fetched, 0);
+});
+
+test('engine identity with the real fetch: a plain http server answering 404 is other, one answering engine:true is ours', async () => {
+  for (const [status, body, want] of [
+    [404, '{"error":"not found"}', 'other'],
+    [200, '{"engine":true,"code":"x"}', 'ours'],
+    [200, '<html>', 'other'],
+  ] as const) {
+    const srv = createHttpServer((_req, res) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' }).end(body);
+    });
+    await new Promise<void>((res) => srv.listen(0, '127.0.0.1', res));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      assert.equal(await engineOwner(port, `http://127.0.0.1:${port}/api/engine`), want);
+    } finally {
+      await new Promise((res) => srv.close(res));
+    }
+  }
 });

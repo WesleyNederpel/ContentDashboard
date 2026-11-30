@@ -40,3 +40,32 @@ test('only the build output is packaged, and ws is bundled so it is a dev depend
   assert.ok(!('ws' in pkg.dependencies), 'ws is bundled into main.mjs');
   assert.ok('ws' in pkg.devDependencies);
 });
+
+test('the clip engine ships as extraResources (outside the asar), without its tests or bytecode', () => {
+  const clip = config.extraResources.find((r: { from: string }) => r.from === 'engines/clip');
+  assert.ok(clip, 'engines/clip is an extraResources entry');
+  assert.equal(clip.to, 'engines/clip');
+  assert.ok(clip.filter.includes('**/*'));
+  assert.ok(clip.filter.includes('!tests/**'));
+  assert.ok(clip.filter.includes('!**/__pycache__/**'));
+  assert.ok(clip.filter.includes('!**/*.pyc'));
+});
+
+test('tools/ ships next to the engines (resources/tools holds ce.cmd) and the installer puts that folder on the user PATH', () => {
+  const tools = config.extraResources.find((r: { from: string }) => r.from === 'tools');
+  assert.ok(tools, 'tools is an extraResources entry');
+  assert.equal(tools.to, 'tools');
+  assert.equal(config.nsis.include, 'build/installer.nsh');
+  const nsh = readFileSync(join(root, 'build', 'installer.nsh'), 'utf8');
+  assert.match(nsh, /!macro customInstall[\s\S]*user-path\.ps1[\s\S]*-Action add[\s\S]*resources\\tools[\s\S]*!macroend/);
+  assert.match(nsh, /!macro customUnInstall[\s\S]*user-path\.ps1[\s\S]*-Action remove[\s\S]*resources\\tools[\s\S]*!macroend/);
+  assert.ok(!/setx/i.test(nsh), 'setx would truncate PATH at 1024 characters');
+  assert.ok(!/HKLM|HKEY_LOCAL_MACHINE|machine/i.test(nsh), 'the user PATH only, never the machine PATH');
+});
+
+test('ce.cmd reads clipData from the settings file of this app (userData is named after productName)', () => {
+  const ce = readFileSync(join(root, 'tools', 'ce.cmd'), 'utf8');
+  assert.ok(ce.includes(`%APPDATA%\\${pkg.productName}\\settings.json`), 'same userData folder as app.getPath(userData)');
+  assert.ok(ce.includes('clipData'));
+  assert.ok(ce.includes('PYTHONPYCACHEPREFIX'));
+});

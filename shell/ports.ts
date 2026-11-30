@@ -7,6 +7,8 @@ export interface PortDeps {
   connect(port: number): Promise<boolean>;
   /** True when the url answers with an OK response. */
   fetchOk(url: string): Promise<boolean>;
+  /** The url's JSON body when it answers 200 with JSON, else null. Only engineOwner needs it. */
+  fetchJson?(url: string): Promise<unknown>;
 }
 
 const TIMEOUT_MS = 1_000;
@@ -31,10 +33,28 @@ const realDeps: PortDeps = {
       return false;
     }
   },
+  fetchJson: async (url) => {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      return r.ok ? await r.json() : null;
+    } catch {
+      return null;
+    }
+  },
 };
 
 /** Who is on the port: nobody (free), our engine (it answers statusUrl) or another program. Starts nothing. */
 export async function portOwner(port: number, statusUrl: string, deps: PortDeps = realDeps): Promise<PortOwner> {
   if (!(await deps.connect(port))) return 'free';
   return (await deps.fetchOk(statusUrl)) ? 'ours' : 'other';
+}
+
+/**
+ * Like portOwner, but 'ours' needs the engine's identity: the url (the clip engine's /api/engine) must answer
+ * `{"engine": true}`. An older dashboard on the same port answers the same other URLs but gives 404 here, so it is 'other'.
+ */
+export async function engineOwner(port: number, identityUrl: string, deps: PortDeps = realDeps): Promise<PortOwner> {
+  if (!(await deps.connect(port))) return 'free';
+  const body = await (deps.fetchJson ?? (async () => null))(identityUrl);
+  return typeof body === 'object' && body !== null && (body as { engine?: unknown }).engine === true ? 'ours' : 'other';
 }

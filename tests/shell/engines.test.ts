@@ -20,7 +20,7 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, failAtStart = false) {
+function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, failAtStart = false, extra: Partial<EngineSpec> = {}) {
   const owner = { now: initialOwner, fail: failAtStart };
   const children: FakeChild[] = [];
   let clock = 0;
@@ -31,6 +31,7 @@ function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, 
     name: 'live',
     port: 4790,
     statusUrl: 'http://127.0.0.1:4790/api/status',
+    ...extra,
     spawn: () => {
       const c = new FakeChild();
       c.hasIpc = hasIpc;
@@ -311,4 +312,35 @@ test('stopAll still finishes after the timeout when a stop never resolves', asyn
 test('stopAll survives a stop that rejects', async () => {
   const engines = [{ status: () => ({ name: 'live' as const, state: 'running' as const }), stop: () => Promise.reject(new Error('x')) }];
   await stopAll(engines, 15_000, () => 0);
+});
+
+test('a spec with its own stop/forceKill: graceful stop uses stop(child), force uses forceKill(child), no IPC message and no child.kill', async () => {
+  const calls: string[] = [];
+  const s = setup('free', true, false, {
+    stop: () => void calls.push('stop'),
+    forceKill: () => void calls.push('force'),
+  });
+  await s.tick();
+  const c = s.children[0]!;
+  const p = s.engine.stop();
+  await s.tick();
+  assert.deepEqual(calls, ['stop']);
+  assert.deepEqual(c.sent, []);
+  await s.fire(10_000);
+  assert.deepEqual(calls, ['stop', 'force']);
+  assert.equal(c.killed, 0);
+  c.emit('exit', null, null);
+  await p;
+  assert.equal(s.engine.status().state, 'off');
+});
+
+test('a spec whose graceful stop works: the child exits and force is never used', async () => {
+  const calls: string[] = [];
+  const s = setup('free', true, false, { stop: () => void calls.push('stop'), forceKill: () => void calls.push('force') });
+  await s.tick();
+  const p = s.engine.stop();
+  await s.tick();
+  s.children[0]!.emit('exit', 0, null);
+  await p;
+  assert.deepEqual(calls, ['stop']);
 });

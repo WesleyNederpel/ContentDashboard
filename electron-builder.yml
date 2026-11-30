@@ -8,6 +8,18 @@ files:
 asarUnpack:
   # The live engine runs in a child Node process, which cannot read inside app.asar.
   - out/engines/**
+extraResources:
+  # The clip engine is Python run by the user's own Python 3.12: plain files outside the asar, without its tests or bytecode.
+  - from: engines/clip
+    to: engines/clip
+    filter:
+      - "**/*"
+      - "!tests/**"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  # tools/ce.cmd (+ user-path.ps1): the installer puts resources/tools on the user PATH (build/installer.nsh).
+  - from: tools
+    to: tools
 win:
   target: nsis
   icon: assets/icon.ico
@@ -15,6 +27,7 @@ nsis:
   # One-click per-user install (no wizard, no "only for me / anyone" page): spec section 9.
   oneClick: true
   perMachine: false
+  include: build/installer.nsh
   # Hardcoded to keep the file name stable and identical to the url in latest.yml (the
   # default would derive it from productName); change it together with productName.
   artifactName: WesleyNederpel-Stream-App-Setup-${version}.${ext}

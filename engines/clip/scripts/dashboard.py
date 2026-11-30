@@ -114,6 +114,7 @@ class App:
         self.jobs = jobs if jobs is not None else NoJobs()
         self.dry = DryRuns()
         self.port = port
+        self.engine = False                   # serve(engine=True) sets it: GET /api/engine answers only then
         self.last_beat = time.time()
         self.oauth = {}  # login state -> (code verifier, created); Google states start with "yt-"
         self.data_dir = statsstore.DATA
@@ -2052,6 +2053,13 @@ class Handler(SettingsRoutes, JobRoutes, StreamRoutes, InboxRoutes, ScreenRoutes
         self.app.last_beat = time.time()
         self.send_json({"ok": True, "busy": self.app.jobs.busy()})
 
+    def api_engine(self):
+        """The shell's proof that this is its own --engine dashboard and not an old one on the same port (an old
+        dashboard answers the same URLs, but has no such route: 404)."""
+        if not self.app.engine:
+            return self.send_error_json(404, "not found")
+        self.send_json({"engine": True, "code": str(CODE)})
+
     def api_videos(self):
         """The Videos screen's list (hidden ones left out); ?all=1 (Stats) keeps them, marked "hidden": their
         stats still count."""
@@ -2106,6 +2114,7 @@ def route(method, pattern, name):
 
 
 route("GET", r"^/api/heartbeat$", "api_heartbeat")
+route("GET", r"^/api/engine$", "api_engine")
 route("GET", r"^/api/videos$", "api_videos")
 route("GET", r"^/api/videos/([^/]+)$", "api_video")
 route("GET", r"^/api/stats$", "api_stats")
@@ -2366,6 +2375,7 @@ def serve(port=PORT, on_ready=None, engine=False, stdin=None):
     """engine: no idle exit; stops when stdin closes (watch_stdin) or on SIGINT/SIGTERM/Ctrl+Break, and then
     kills the job that is running (stop_engine)."""
     app = App(jobs=jobs.JobQueue(), port=port)
+    app.engine = engine
     try:   # late: discord.py is optional; without it Settings -> Discord says "not installed"
         import discordbot
         app.discord = discordbot.Bot(app)
