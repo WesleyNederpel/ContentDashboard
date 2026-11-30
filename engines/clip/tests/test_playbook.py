@@ -190,7 +190,8 @@ class Cli(Base):
 
 class References(unittest.TestCase):
     def test_no_old_references(self):
-        hits = [p.name for p in list((ROOT / "scripts").glob("*.py")) + [ROOT / "CLAUDE.md", ROOT / "notes" / "pipeline.md"]
+        docs = [p for p in (ROOT / "CLAUDE.md", ROOT / "notes" / "pipeline.md") if p.exists()]   # not in the engine repo
+        hits = [p.name for p in list((ROOT / "scripts").glob("*.py")) + docs
                 if re.search(r"moment-guide|style-guide", p.read_text(encoding="utf-8"))]
         self.assertEqual(hits, [])
 

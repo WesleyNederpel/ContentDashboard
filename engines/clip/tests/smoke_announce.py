@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
 
-from common import CAPTION_FONT_FILE, FFMPEG, OUTPUT, ROOT, filter_path, run, temp_dir  # noqa: E402
+from common import CAPTION_FONT_FILE, CODE, FFMPEG, OUTPUT, ROOT, filter_path, run, temp_dir  # noqa: E402
 from finish import verify  # noqa: E402
 
 REC1, REC2 = "inbox/2026-10-31 13-59-11.mp4", "inbox/2026-10-31 14-03-54.mp4"
@@ -73,7 +73,7 @@ def main():
 
     plan_file = temp_dir("plans") / "task6-smoke.json"
     plan_file.write_text(json.dumps(PLAN, ensure_ascii=False, indent=2), encoding="utf-8")
-    res = subprocess.run([sys.executable, str(ROOT / "scripts" / "announce.py"), str(plan_file), "--no-log",
+    res = subprocess.run([sys.executable, str(CODE / "scripts" / "announce.py"), str(plan_file), "--no-log",
                           "--overwrite"], cwd=ROOT)
     out = OUTPUT / f"{PLAN['name']}.mp4"
     fails = [] if res.returncode == 0 else [f"announce.py exited {res.returncode}"]

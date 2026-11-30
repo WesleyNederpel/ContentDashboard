@@ -22,7 +22,7 @@ import credentials
 import learning
 import streams
 import vodsignals
-from common import NOTES, ROOT, console_python, find_chat_tool, probe
+from common import CODE, NOTES, ROOT, console_python, find_chat_tool, probe
 from platforms import twitch
 from platforms.base import PlatformError, http_json
 from transcribe import transcribe_long
@@ -561,7 +561,7 @@ def launch(vod, popen=subprocess.Popen, now=time.time, script="vod.py", args=("p
         return False
     try:
         with open(work / RUN_LOG, "ab") as log:   # closed here after the spawn; the child keeps its own handle
-            proc = popen([_console_python(), str(ROOT / "scripts" / script), *args, vod], cwd=ROOT,
+            proc = popen([_console_python(), str(CODE / "scripts" / script), *args, vod], cwd=ROOT,
                          close_fds=True, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                          env={**os.environ, **QUIET_ENV, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
                          creationflags=CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_NEW_PROCESS_GROUP)

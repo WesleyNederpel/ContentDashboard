@@ -820,7 +820,7 @@ class Launch(unittest.TestCase):
         self.assertTrue(self.lock().is_file())
         self.assertEqual(self.lock_pid(), self.child_pid)   # the child's pid, written after the spawn
         args, kw = self.popens[0]
-        self.assertEqual(args[1:], [str(common.ROOT / "scripts" / "vod.py"), "process", "2001"])
+        self.assertEqual(args[1:], [str(common.CODE / "scripts" / "vod.py"), "process", "2001"])
         self.assertEqual(kw["cwd"], common.ROOT)
         self.assertTrue(kw["close_fds"])
         # locked: nothing starts
@@ -837,7 +837,7 @@ class Launch(unittest.TestCase):
     def test_launch_other_script(self):
         self.assertTrue(vod.launch("2001", popen=self.popen, script="fetch.py", args=("run",)))
         args, _ = self.popens[0]
-        self.assertEqual(args[1:], [str(common.ROOT / "scripts" / "fetch.py"), "run", "2001"])
+        self.assertEqual(args[1:], [str(common.CODE / "scripts" / "fetch.py"), "run", "2001"])
         self.assertEqual(self.lock_pid(), self.child_pid)   # the same run.lock
 
     def test_launch_hidden_console_flags(self):

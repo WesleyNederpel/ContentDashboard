@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from common import CLIP_NOTES, INBOX, ROOT, console_python, resolve, temp_dir
+from common import CLIP_NOTES, CODE, INBOX, ROOT, console_python, resolve, temp_dir
 
 PLAN_NAME = re.compile(r"^[\w.\- ]+\.json$")
 
@@ -34,13 +34,13 @@ def read_plan(path):
 def command(kind, plan=None):
     """The subprocess for a job kind: prep (analyze inbox), dry (cut plan), render, preview (render.py or announce.py --preview)."""
     if kind == "prep":
-        return [console_python(), str(ROOT / "scripts" / "prep.py")]
+        return [console_python(), str(CODE / "scripts" / "prep.py")]
     kind_of = read_plan(plan).get("type")
     if kind_of == "long":   # a long video has no final render: it reaches its folder only through Approve
         if kind not in ("dry", "preview"):
             raise ValueError("a long video has only dry runs and previews (Approve moves the preview)")
-        return [console_python(), str(ROOT / "scripts" / "longrender.py"), str(plan), f"--{kind}"]
-    script = str(ROOT / "scripts" / ("announce.py" if kind_of == "announcement" else "render.py"))
+        return [console_python(), str(CODE / "scripts" / "longrender.py"), str(plan), f"--{kind}"]
+    script = str(CODE / "scripts" / ("announce.py" if kind_of == "announcement" else "render.py"))
     flag = {"dry": "--dry", "preview": "--preview"}.get(kind, "--overwrite")
     return [console_python(), script, str(plan), flag]
 
@@ -53,6 +53,8 @@ class JobQueue:
         self.cond = threading.Condition()
         self.todo = queue.Queue()
         self.ids = itertools.count(1)
+        self.proc = None        # the running job's process (abort() stops it)
+        self.aborted = False
         threading.Thread(target=self._worker, daemon=True).start()
 
     def submit(self, kind, args, meta=None, on_done=None, on_end=None):
@@ -122,7 +124,18 @@ class JobQueue:
                 self.jobs[job_id].update(state="done" if code == 0 else "failed", code=code, ended=time.time())
                 self.cond.notify_all()
 
+    def abort(self):
+        """Stop for good (the engine shuts down): kill the running job and fail every queued one."""
+        with self.cond:
+            self.aborted = True
+            proc = self.proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+
     def _run(self, job_id, args):
+        if self.aborted:
+            self._add(job_id, "aborted: the engine is stopping")
+            return -1
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
         try:
             proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -130,6 +143,8 @@ class JobQueue:
         except OSError as e:
             self._add(job_id, f"could not start: {e}")
             return -1
+        with self.cond:
+            self.proc = proc
         decoder, buf = codecs.getincrementaldecoder("utf-8")("replace"), ""
         while True:
             chunk = proc.stdout.read1(4096)

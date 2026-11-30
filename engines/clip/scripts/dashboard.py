@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -45,7 +46,7 @@ import trials
 import variants
 import vod
 import watch
-from common import (AUDIO_EXTS, CLIP_NOTES, FFMPEG, IMAGE_EXTS, INBOX, OUTPUT, OVERLAYS, ROOT, SFX, TEMP,
+from common import (AUDIO_EXTS, CLIP_NOTES, CODE, FFMPEG, IMAGE_EXTS, INBOX, OUTPUT, OVERLAYS, ROOT, SFX, TEMP,
                     VIDEO_EXTS, console_python, probe, rel, temp_dir)
 from jobs import DryRuns, plans_dir, recycle_bin
 from platforms import instagram, manual, tiktok, twitch, youtube_auth
@@ -54,7 +55,7 @@ from platforms.base import PlatformError, http_json
 PORT = 8765
 IDLE_EXIT = 150       # seconds without a heartbeat (and no job) before the server stops; Edge runs a minimized
                       # page's timers about once a minute, so this must stay well above 60
-WEB = ROOT / "dashboard"
+WEB = CODE / "dashboard"
 MEDIA = {"output": OUTPUT, "sfx": SFX, "overlays": OVERLAYS}
 MEDIA_EXTS = AUDIO_EXTS | VIDEO_EXTS | IMAGE_EXTS
 OAUTH_TTL = 600       # a TikTok or Google login has 10 min to come back
@@ -1095,7 +1096,7 @@ class SettingsRoutes:
         self.send_json({"ok": True})
 
     def api_refresh(self):
-        args = [console_python(), str(ROOT / "scripts" / "dashboard.py"), "--snapshot"]
+        args = [console_python(), str(CODE / "scripts" / "dashboard.py"), "--snapshot"]
         self.send_json({"id": self.app.jobs.submit("refresh", args)})
 
     def api_link(self):
@@ -2252,7 +2253,26 @@ def watch_idle(httpd):
             return
 
 
-def serve(port=PORT, on_ready=None):
+def watch_stdin(httpd, stream=None):
+    """--engine: stop the server when stdin reaches EOF (the shell that started it closed the pipe or exited).
+    Returns the thread; `stream` is injectable for tests."""
+    stream = sys.stdin if stream is None else stream
+
+    def run():
+        try:
+            while stream.readline():   # the shell may write lines; only EOF (or a broken pipe) stops us
+                pass
+        except (OSError, ValueError):
+            pass
+        httpd.shutdown()
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
+def serve(port=PORT, on_ready=None, engine=False, stdin=None):
+    """engine: no idle exit; stops when stdin closes (watch_stdin) or on SIGINT/SIGTERM/Ctrl+Break, and then
+    kills the job that is running."""
     app = App(jobs=jobs.JobQueue(), port=port)
     try:   # late: discord.py is optional; without it Settings -> Discord says "not installed"
         import discordbot
@@ -2262,12 +2282,23 @@ def serve(port=PORT, on_ready=None):
     httpd = make_server(port, app)
     if app.discord is not None and discord_settings()["on"]:
         app.discord.start()
-    threading.Thread(target=watch_idle, args=(httpd,), daemon=True).start()
+    if engine:
+        watch_stdin(httpd, stdin)
+        for name in ("SIGINT", "SIGTERM", "SIGBREAK"):   # SIGBREAK: Ctrl+Break on Windows
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
+    else:
+        threading.Thread(target=watch_idle, args=(httpd,), daemon=True).start()
     threading.Thread(target=watch_auto_pick, args=(httpd.app,), daemon=True).start()
     if on_ready:
         on_ready()
-    httpd.serve_forever()
-    httpd.server_close()
+    try:
+        httpd.serve_forever()
+    finally:
+        if engine:
+            app.jobs.abort()
+        httpd.server_close()
 
 
 # --- launching and installing ------------------------------------------------------------------------------
@@ -2328,7 +2359,7 @@ def shortcut_ps(lnk, target, args, icon, workdir):
 def write_startup():
     """The login shortcut: the dashboard server without a window (--background)."""
     STARTUP.parent.mkdir(parents=True, exist_ok=True)
-    ps = shortcut_ps(STARTUP, pythonw(), f'"{ROOT / "scripts" / "dashboard.py"}" --background', ICON, ROOT)
+    ps = shortcut_ps(STARTUP, pythonw(), f'"{CODE / "scripts" / "dashboard.py"}" --background', ICON, ROOT)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], check=True)
 
 
@@ -2338,12 +2369,12 @@ def remove_startup():
 
 def schtasks_args(pyw):
     return ["schtasks", "/Create", "/F", "/SC", "HOURLY", "/TN", TASK_NAME,
-            "/TR", f'"{pyw}" "{ROOT / "scripts" / "dashboard.py"}" --snapshot']
+            "/TR", f'"{pyw}" "{CODE / "scripts" / "dashboard.py"}" --snapshot']
 
 
 def schtasks_post_args(pyw):
     return ["schtasks", "/Create", "/F", "/SC", "MINUTE", "/MO", "15", "/TN", POST_TASK,
-            "/TR", f'"{pyw}" "{ROOT / "scripts" / "dashboard.py"}" --post']
+            "/TR", f'"{pyw}" "{CODE / "scripts" / "dashboard.py"}" --post']
 
 
 def make_ico(png, ico):
@@ -2363,7 +2394,7 @@ def install():
         placeholder_icon(ICON_PNG)
     make_ico(ICON_PNG, ICON)
     SHORTCUT.parent.mkdir(parents=True, exist_ok=True)
-    ps = shortcut_ps(SHORTCUT, pythonw(), f'"{ROOT / "scripts" / "dashboard.py"}" --app', ICON, ROOT)
+    ps = shortcut_ps(SHORTCUT, pythonw(), f'"{CODE / "scripts" / "dashboard.py"}" --app', ICON, ROOT)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], check=True)
     subprocess.run(schtasks_args(pythonw()), check=True, capture_output=True)
     subprocess.run(schtasks_post_args(pythonw()), check=True, capture_output=True)
@@ -2426,6 +2457,8 @@ def main():
     g.add_argument("--serve", action="store_true", help="run the server (default)")
     g.add_argument("--app", action="store_true", help="start the server if needed and open the app window")
     g.add_argument("--background", action="store_true", help="the server without a window (start at login)")
+    g.add_argument("--engine", action="store_true",
+                   help="the server for the desktop shell: no window, never idles out, stops when stdin closes")
     g.add_argument("--snapshot", action="store_true", help="fetch all platforms once, no server")
     g.add_argument("--post", action="store_true", help="the posting queue once (scheduled every 15 min)")
     g.add_argument("--install", action="store_true", help="Start-menu shortcut + hourly task on this PC")
@@ -2442,6 +2475,13 @@ def main():
         return install()
     if args.uninstall:
         return uninstall()
+    if args.engine:
+        if is_running():
+            print(f"port {PORT} is already in use by a running dashboard", file=sys.stderr)
+            return 1
+        print(f"ClipEditor engine on {URL}", flush=True)
+        serve(engine=True)
+        return 0
     if args.background:
         if is_running():
             return 0

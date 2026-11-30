@@ -311,7 +311,7 @@ class Resume(Base):
             return mock.Mock(pid=os.getpid())
 
         self.assertTrue(fetch.launch_fetch("2001", popen=popen))
-        self.assertEqual(popens[0][1:], [str(common.ROOT / "scripts" / "fetch.py"), "run", "2001"])
+        self.assertEqual(popens[0][1:], [str(common.CODE / "scripts" / "fetch.py"), "run", "2001"])
         self.assertFalse(fetch.launch_fetch("2001", popen=popen))   # the lock is held
         self.assertTrue(fetch.may_fetch({}) and fetch.may_fetch({"processor": PC.lower()}))
         self.assertFalse(fetch.may_fetch({"processor": "OTHERPC"}))

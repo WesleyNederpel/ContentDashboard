@@ -16,7 +16,12 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-ROOT = Path(__file__).resolve().parent.parent
+# Two roots. CODE is the folder holding scripts/ and dashboard/ (this file's grandparent). DATA is where the
+# user's data lives (data/, inbox/, output/, notes/, sfx/, overlays/, fonts/, share/): env CLIPEDITOR_DATA when
+# set, else CODE, so the old single-folder layout keeps working. ROOT stays as an alias of DATA for those paths.
+CODE = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ["CLIPEDITOR_DATA"]).resolve() if os.environ.get("CLIPEDITOR_DATA") else CODE
+ROOT = DATA
 NOTES = ROOT / "notes"
 CLIP_NOTES = NOTES / "clips"
 FONTS = ROOT / "fonts"

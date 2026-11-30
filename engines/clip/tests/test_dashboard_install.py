@@ -14,7 +14,7 @@ import estimates  # noqa: E402
 import fetch  # noqa: E402
 import retention  # noqa: E402
 import vod  # noqa: E402
-from common import ROOT, TEMP  # noqa: E402
+from common import CODE, ROOT, TEMP  # noqa: E402
 
 
 class Install(unittest.TestCase):
@@ -27,11 +27,11 @@ class Install(unittest.TestCase):
 
     def test_shortcut_ps_quotes_paths_with_spaces(self):
         ps = dashboard.shortcut_ps(Path("C:/Start Menu/ClipEditor.lnk"), Path("C:/Py/pythonw.exe"),
-                                   f'"{ROOT / "scripts" / "dashboard.py"}" --app', ROOT / "dashboard" / "icon.ico", ROOT)
+                                   f'"{CODE / "scripts" / "dashboard.py"}" --app', CODE / "dashboard" / "icon.ico", ROOT)
         self.assertIn(f"CreateShortcut('{Path('C:/Start Menu/ClipEditor.lnk')}')", ps)
-        self.assertIn(f"Arguments = '\"{ROOT / 'scripts' / 'dashboard.py'}\" --app'", ps)
+        self.assertIn(f"Arguments = '\"{CODE / 'scripts' / 'dashboard.py'}\" --app'", ps)
         self.assertIn(f"WorkingDirectory = '{ROOT}'", ps)
-        self.assertIn(f"IconLocation = '{ROOT / 'dashboard' / 'icon.ico'}'", ps)
+        self.assertIn(f"IconLocation = '{CODE / 'dashboard' / 'icon.ico'}'", ps)
         self.assertIn(".Save()", ps)
         quoted = dashboard.shortcut_ps(Path("C:/it's/x.lnk"), Path("p"), "", Path("i"), Path("w"))
         self.assertIn("CreateShortcut('C:\\it''s\\x.lnk')", quoted)
@@ -64,14 +64,14 @@ class Install(unittest.TestCase):
         args = dashboard.schtasks_args(Path("C:/Py/pythonw.exe"))
         self.assertEqual(args[:7], ["schtasks", "/Create", "/F", "/SC", "HOURLY", "/TN", "ClipEditor snapshot"])
         tr = args[args.index("/TR") + 1]
-        self.assertEqual(tr, f'"{Path("C:/Py/pythonw.exe")}" "{ROOT / "scripts" / "dashboard.py"}" --snapshot')
+        self.assertEqual(tr, f'"{Path("C:/Py/pythonw.exe")}" "{CODE / "scripts" / "dashboard.py"}" --snapshot')
 
     def test_post_task_args(self):
         args = dashboard.schtasks_post_args(Path("C:/Py/pythonw.exe"))
         self.assertEqual(args[:9], ["schtasks", "/Create", "/F", "/SC", "MINUTE", "/MO", "15", "/TN",
                                     "ClipEditor post"])
         tr = args[args.index("/TR") + 1]
-        self.assertEqual(tr, f'"{Path("C:/Py/pythonw.exe")}" "{ROOT / "scripts" / "dashboard.py"}" --post')
+        self.assertEqual(tr, f'"{Path("C:/Py/pythonw.exe")}" "{CODE / "scripts" / "dashboard.py"}" --post')
 
     def test_snapshot_exit_zero_on_platform_failure(self):
         old = dashboard.refresh.refresh_all
