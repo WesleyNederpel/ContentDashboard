@@ -39,6 +39,7 @@ export const MAX_FAST_EXITS = 5;
 /** Graceful stop, then force-kill. The copied policy has its own 5 s; the shell uses the plan's 10 s. */
 export const STOP_FORCE_MS = 10_000;
 const READY_POLL_MS = 1_000;
+const INITIAL_RETRY_MS = 5_000;
 
 export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
   let status: EngineStatus = { name: spec.name, state: 'off' };
@@ -48,6 +49,8 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
   let startedAt = 0;
   let cur: ChildProcess | null = null;
   let readyTimer: unknown = null;
+  let retryTimer: unknown = null;
+  let started = false;
   let stopResolve: (() => void) | null = null;
   let stopPromise: Promise<void> | null = null;
   let stoppedDone = false;
@@ -66,12 +69,18 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
   const pollReady = (): void => {
     readyTimer = deps.setTimer(() => {
       readyTimer = null;
-      void deps.portOwner().then((o) => {
-        if (cur && status.state === 'starting' && !stopping) {
-          if (o === 'ours') set('running');
-          else pollReady();
-        }
-      });
+      void deps.portOwner().then(
+        (o) => {
+          if (cur && status.state === 'starting' && !stopping) {
+            if (o === 'ours') set('running');
+            else pollReady();
+          }
+        },
+        () => {
+          // A failed check means "not ready yet": try again.
+          if (cur && status.state === 'starting' && !stopping) pollReady();
+        },
+      );
     }, READY_POLL_MS);
   };
 
@@ -81,6 +90,9 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
     if (status.state !== 'port_in_use' && status.state !== 'missing_runtime' && status.state !== 'crashed') set('off');
     stopResolve?.();
   };
+
+  const reportTaken = (owner: PortOwner): void =>
+    set('port_in_use', owner === 'ours' ? 'old autostart still running' : `port ${spec.port} is used by another program`);
 
   const supervisor = createSupervisor({
     spawn: (): ChildLike => {
@@ -121,7 +133,7 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
           return;
         }
         if (giveUp) return;
-        fastExits = deps.now() - startedAt >= STABLE_UPTIME_MS ? 1 : fastExits + 1;
+        fastExits = deps.now() - startedAt >= STABLE_UPTIME_MS ? 0 : fastExits + 1;
         if (fastExits >= MAX_FAST_EXITS) {
           giveUp = true;
           set('crashed', `exited ${fastExits} times in a row (code ${code ?? signal})`);
@@ -137,7 +149,16 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
         supervisor.stop();
         return false;
       }
-      return (await deps.portOwner()) !== 'free';
+      let owner: PortOwner;
+      try {
+        owner = await deps.portOwner();
+      } catch (err) {
+        set('starting', `port check failed: ${(err as Error).message}`);
+        return true; // retry with the supervisor's back-off
+      }
+      if (owner === 'free') return false;
+      reportTaken(owner);
+      return true;
     },
     now: deps.now,
     setTimer: deps.setTimer,
@@ -146,15 +167,27 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
     onStopped: finishStop,
   });
 
-  void deps.portOwner().then(
-    (owner) => {
-      if (stopping) return;
-      if (owner === 'other') return set('port_in_use', `port ${spec.port} is used by another program`);
-      if (owner === 'ours') return set('port_in_use', 'old autostart still running');
-      supervisor.start();
-    },
-    (err: Error) => set('port_in_use', `port check failed: ${err.message}`),
-  );
+  const initialCheck = (): void => {
+    void deps.portOwner().then(
+      (owner) => {
+        if (stopping) return;
+        if (owner === 'free') {
+          started = true;
+          return supervisor.start();
+        }
+        reportTaken(owner);
+      },
+      (err: Error) => {
+        if (stopping) return;
+        set('starting', `port check failed: ${err.message}`);
+        retryTimer = deps.setTimer(() => {
+          retryTimer = null;
+          initialCheck();
+        }, INITIAL_RETRY_MS);
+      },
+    );
+  };
+  initialCheck();
 
   return {
     status: () => status,
@@ -165,10 +198,12 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
       });
       stopping = true;
       clearReady();
+      if (retryTimer !== null) deps.clearTimer(retryTimer);
+      retryTimer = null;
       const c = cur;
       if (!c) {
         // Nothing running: either never started, or waiting for a restart.
-        if (status.state === 'port_in_use' || status.state === 'off') finishStop();
+        if (status.state === 'port_in_use' || status.state === 'off' || !started) finishStop();
         else supervisor.stop();
         return stopPromise;
       }

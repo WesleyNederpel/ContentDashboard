@@ -20,8 +20,8 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true) {
-  const owner = { now: initialOwner };
+function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true, failAtStart = false) {
+  const owner = { now: initialOwner, fail: failAtStart };
   const children: FakeChild[] = [];
   let clock = 0;
   const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
@@ -38,7 +38,10 @@ function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true) 
     },
   };
   const engine = startEngine(spec, {
-    portOwner: async () => owner.now,
+    portOwner: async () => {
+      if (owner.fail) throw new Error('boom');
+      return owner.now;
+    },
     now: () => clock,
     setTimer: (fn, ms) => {
       const t = { fn, ms, cleared: false };
@@ -59,7 +62,7 @@ function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true) 
     t.fn();
     await tick();
   };
-  return { engine, owner, children, timers, changes, tick, fire, advance: (ms: number) => (clock += ms) };
+  return { engine, owner, clock: () => clock, children, timers, changes, tick, fire, advance: (ms: number) => (clock += ms) };
 }
 
 test('port owned by something else: port_in_use, spawn never called', async () => {
@@ -102,7 +105,83 @@ test('child exits 5x fast: crashed after the limit, no 6th spawn', async () => {
   }
   await s.tick();
   assert.equal(s.engine.status().state, 'crashed');
+  assert.equal(s.engine.status().reason, 'exited 5 times in a row (code 1)');
   assert.equal(s.children.length, 5);
+});
+
+test('a stable run (>= 10 min) resets the fast-exit count', async () => {
+  const s = setup('free');
+  await s.tick();
+  for (let i = 0; i < 4; i++) {
+    s.advance(100);
+    s.children[i]!.emit('exit', 1, null);
+    await s.tick();
+    await s.fire(5_000 * 2 ** i);
+  }
+  assert.equal(s.children.length, 5);
+  s.advance(10 * 60_000);
+  s.children[4]!.emit('exit', 1, null);
+  await s.tick();
+  assert.notEqual(s.engine.status().state, 'crashed');
+  // four more fast exits are still under the limit; the fifth crashes
+  let delay = 5_000;
+  for (let i = 5; i < 9; i++) {
+    await s.fire(delay);
+    assert.equal(s.children.length, i + 1);
+    s.advance(100);
+    s.children[i]!.emit('exit', 1, null);
+    await s.tick();
+    assert.notEqual(s.engine.status().state, 'crashed', `exit ${i}`);
+    delay = Math.min(delay * 2, 60_000);
+  }
+  await s.fire(60_000);
+  s.advance(100);
+  s.children[9]!.emit('exit', 1, null);
+  await s.tick();
+  assert.equal(s.engine.status().state, 'crashed');
+});
+
+test('port taken after a restart: port_in_use with the initial reasons, starting again once free', async () => {
+  const s = setup('free');
+  await s.tick();
+  s.advance(100);
+  s.children[0]!.emit('exit', 1, null);
+  await s.tick();
+  s.owner.now = 'other';
+  await s.fire(5_000);
+  assert.equal(s.engine.status().state, 'port_in_use');
+  assert.match(s.engine.status().reason ?? '', /another program/);
+  s.owner.now = 'ours';
+  await s.fire(s.timers.filter((t) => !t.cleared).at(-1)!.ms);
+  assert.equal(s.engine.status().reason, 'old autostart still running');
+  s.owner.now = 'free';
+  await s.fire(s.timers.filter((t) => !t.cleared).at(-1)!.ms);
+  assert.equal(s.children.length, 2);
+  assert.equal(s.engine.status().state, 'starting');
+});
+
+test('portOwner rejecting during the ready poll is not an unhandled rejection', async () => {
+  const s = setup('free');
+  await s.tick();
+  s.owner.fail = true;
+  await s.fire(1_000);
+  await s.tick();
+  assert.equal(s.engine.status().state, 'starting');
+  s.owner.fail = false;
+  s.owner.now = 'ours';
+  await s.fire(1_000);
+  assert.equal(s.engine.status().state, 'running');
+});
+
+test('portOwner rejecting at start: retries, never port_in_use, spawns once the check works', async () => {
+  const s = setup('free', true, true);
+  await s.tick();
+  assert.equal(s.children.length, 0);
+  assert.notEqual(s.engine.status().state, 'port_in_use');
+  assert.match(s.engine.status().reason ?? '', /port check failed/);
+  s.owner.fail = false;
+  await s.fire(5_000);
+  assert.equal(s.children.length, 1);
 });
 
 test('stop() sends {type:stop}, force-kills after 10 s if still alive', async () => {
