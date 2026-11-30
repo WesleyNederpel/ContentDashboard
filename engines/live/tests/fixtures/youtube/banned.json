@@ -1,0 +1,20 @@
+{
+  "kind": "youtube#liveChatMessage",
+  "etag": "etag-banned",
+  "id": "ban-1",
+  "snippet": {
+    "type": "userBannedEvent",
+    "liveChatId": "live-chat-id-1",
+    "authorChannelId": "UCauthor0000000000000001",
+    "publishedAt": "2026-11-18T19:00:00.000000+00:00",
+    "hasDisplayContent": true,
+    "userBannedDetails": {
+      "bannedUserDetails": {
+        "channelId": "UCauthor0000000000000001",
+        "channelUrl": "http://www.youtube.com/channel/UCauthor0000000000000001",
+        "displayName": "Kijker Een"
+      },
+      "banType": "permanent"
+    }
+  }
+}

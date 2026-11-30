@@ -1,0 +1,15 @@
+{
+  "kind": "youtube#liveChatMessage",
+  "etag": "etag-deleted",
+  "id": "del-1",
+  "snippet": {
+    "type": "messageDeletedEvent",
+    "liveChatId": "live-chat-id-1",
+    "authorChannelId": "UCauthor0000000000000001",
+    "publishedAt": "2026-11-18T19:00:00.000000+00:00",
+    "hasDisplayContent": true,
+    "messageDeletedDetails": {
+      "deletedMessageId": "msg-1"
+    }
+  }
+}

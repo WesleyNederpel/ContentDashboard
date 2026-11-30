@@ -1,0 +1,30 @@
+{
+  "kind": "youtube#liveChatMessage",
+  "etag": "etag-superchat",
+  "id": "sc-1",
+  "snippet": {
+    "type": "superChatEvent",
+    "liveChatId": "live-chat-id-1",
+    "authorChannelId": "UCauthor0000000000000001",
+    "publishedAt": "2026-11-18T19:00:00.000000+00:00",
+    "hasDisplayContent": true,
+    "displayMessage": "€5,00 Hoi",
+    "superChatDetails": {
+      "amountMicros": "5000000",
+      "currency": "EUR",
+      "amountDisplayString": "€5,00",
+      "userComment": "Hoi",
+      "tier": 1
+    }
+  },
+  "authorDetails": {
+    "channelId": "UCauthor0000000000000001",
+    "channelUrl": "http://www.youtube.com/channel/UCauthor0000000000000001",
+    "displayName": "Kijker Een",
+    "profileImageUrl": "https://yt3.ggpht.com/example",
+    "isVerified": false,
+    "isChatOwner": false,
+    "isChatSponsor": false,
+    "isChatModerator": false
+  }
+}
