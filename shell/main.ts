@@ -1,10 +1,12 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, type Tray } from 'electron';
 import { join } from 'node:path';
 import { acquireSingleInstance } from './single-instance.ts';
 import { createTray } from './tray.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
+// Module-level so the Tray is not garbage-collected.
+let tray: Tray | null = null;
 let quitting = false;
 
 function showWindow(): void {
@@ -41,9 +43,9 @@ if (!acquireSingleInstance(app, showWindow)) {
 } else {
   void app.whenReady().then(() => {
     const iconPath = join(import.meta.dirname, '..', 'assets', 'icon.ico');
-    app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
     win = createWindow(iconPath);
-    createTray(iconPath, {
+    tray = createTray(iconPath, {
       open: showWindow,
       quit: () => {
         quitting = true;
