@@ -24,6 +24,38 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run typecheck
+      # electron-builder 26 makes one publisher per artifact when they finish together, and each
+      # creates its own release if none exists (v0.1.0 came out as two releases with the files
+      # split). So the workflow owns the release: remove any earlier one of this tag (a re-run),
+      # create one draft, let electron-builder upload into it, check the files, then publish.
+      - name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id"); do
+            echo "Removing earlier release $id of $GITHUB_REF_NAME"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --generate-notes
       - run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the update files are on the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          echo "$assets"
+          for f in latest.yml "WesleyNederpel-Stream-App-Setup-$v.exe" "WesleyNederpel-Stream-App-Setup-$v.exe.blockmap"; do
+            echo "$assets" | grep -qxF "$f" || { echo "Missing $f on the release"; exit 1; }
+          done
+          count=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq "[.[] | select(.tag_name == \"$GITHUB_REF_NAME\")] | length")
+          [ "$count" = "1" ] || { echo "Expected 1 release for $GITHUB_REF_NAME, found $count"; exit 1; }
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
