@@ -1,3 +1,5 @@
+import { engineCardText, type EngineStatusLike } from './engine-labels.ts';
+
 const SCREENS = [
   'Home',
   'Live',
@@ -49,6 +51,8 @@ interface StreamAppApi {
   checkForUpdates(): Promise<void>;
   restartToUpdate(): Promise<{ installed: boolean; reason: string }>;
   onUpdateState(cb: (s: { state: string; error?: string; notes?: string }) => void): void;
+  enginesStatus(): Promise<EngineStatusLike[]>;
+  onEnginesStatus(cb: (engines: EngineStatusLike[]) => void): void;
 }
 
 const api = (window as unknown as { streamApp?: StreamAppApi }).streamApp;
@@ -111,9 +115,80 @@ ${text}` : '';
   });
   restartBtn.addEventListener('click', () => {
     void api.restartToUpdate().then((r) => {
-      note.textContent = r.installed ? '' : `Not now, the app is busy (${r.reason || 'unknown'}). It will install when idle.`;
+      note.textContent = r.installed
+        ? ''
+        : r.reason === 'live'
+          ? 'Not now, a stream is live. It will install after the stream.'
+          : `Not now, the app is busy (${r.reason || 'unknown'}). It will install when idle.`;
     });
   });
 }
 
 setupUpdates(panels.get('Settings')!);
+
+// ---- Home: engine cards; Live: the live engine's panel ----
+const PANEL_URL = 'http://127.0.0.1:4790/paneel';
+
+function setupEngines(home: HTMLElement, live: HTMLElement): void {
+  const cards = document.createElement('div');
+  cards.className = 'cards';
+  home.append(cards);
+
+  const message = document.createElement('p');
+  message.className = 'muted live-message';
+  const frame = document.createElement('iframe');
+  frame.className = 'live-frame';
+  frame.title = 'Live panel';
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+  frame.hidden = true;
+  live.append(message, frame);
+
+  const render = (engines: EngineStatusLike[]): void => {
+    cards.replaceChildren();
+    for (const engine of engines) {
+      const t = engineCardText(engine);
+      const card = document.createElement('div');
+      card.className = `card ${engine.state}`;
+      card.dataset.engine = engine.name;
+      const title = document.createElement('h2');
+      title.textContent = t.title;
+      const state = document.createElement('p');
+      state.className = 'state';
+      state.textContent = t.label;
+      card.append(title, state);
+      if (t.reason) {
+        const reason = document.createElement('p');
+        reason.className = 'muted';
+        reason.textContent = t.reason;
+        card.append(reason);
+      }
+      cards.append(card);
+    }
+    if (engines.length === 0) {
+      const none = document.createElement('p');
+      none.className = 'muted';
+      none.textContent = 'No engines have started yet.';
+      cards.append(none);
+    }
+    const liveEngine = engines.find((e) => e.name === 'live');
+    const running = liveEngine?.state === 'running';
+    if (running) {
+      // Set src only once so a status update does not reload the panel.
+      if (frame.getAttribute('src') !== PANEL_URL) frame.src = PANEL_URL;
+    } else {
+      frame.removeAttribute('src');
+    }
+    frame.hidden = !running;
+    message.hidden = running;
+    message.textContent = liveEngine
+      ? `The live engine is not running (${engineCardText(liveEngine).label.toLowerCase()}). The panel appears here when it is.`
+      : 'The live engine is starting. The panel appears here when it is running.';
+  };
+
+  render([]);
+  if (!api) return;
+  void api.enginesStatus().then(render);
+  api.onEnginesStatus(render);
+}
+
+setupEngines(panels.get('Home')!, panels.get('Live')!);

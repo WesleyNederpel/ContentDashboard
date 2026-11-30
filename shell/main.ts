@@ -8,6 +8,7 @@ import type { IdleProbe } from './idle.ts';
 import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineStatus } from './engines.ts';
 import { liveEngineSpec } from './live-engine.ts';
 import { portOwner } from './ports.ts';
+import { liveProbe } from './probes.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
@@ -16,8 +17,8 @@ let tray: TrayHandle | null = null;
 // Latest update line for the tray; applied when the tray is created later.
 let trayUpdateText = '';
 let quitting = false;
-// Phase 1 has no probes (always idle); later phases add "live", "rendering", ...
-const idleProbes: IdleProbe[] = [];
+// An update waits while a stream is live; later phases add "rendering", ...
+const idleProbes: IdleProbe[] = [liveProbe()];
 // Engines (live now, clip in Task 8); statuses are pushed to the UI on every change.
 const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
@@ -119,6 +120,9 @@ function createWindow(iconPath: string): BrowserWindow {
     },
   });
   w.webContents.on('did-finish-load', sendEnginesStatus);
+  // The window only ever shows our own UI file; the embedded panel (an iframe) keeps its own navigation.
+  w.webContents.on('will-navigate', (event) => event.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   void w.loadFile(join(import.meta.dirname, '..', 'ui', 'index.html'));
   // Closing hides to the tray; only tray Quit really exits.
   w.on('close', (event) => {
@@ -136,6 +140,7 @@ if (!acquireSingleInstance(app, showWindow)) {
   void app.whenReady().then(() => {
     const iconPath = join(import.meta.dirname, '..', 'assets', 'icon.ico');
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
+    ipcMain.handle('engines:get', () => [...engineStatuses.values()]);
     win = createWindow(iconPath);
     startEngines();
     const updater = setupUpdates();
