@@ -17,7 +17,8 @@ data/claude-beat.json ({"at": <epoch>}), which the dashboard reads as "Claude ac
                                        date per watcher run; printed after PLAYBOOK_WEEK, before POST_DAY)
     POST_DAY <date>                    browser posting is on and today's list is not approved yet (first poll from
                                        08:00 Dutch time, once per day per watcher run);
-                                       not printed while the Discord bot reports `connected` (it asks there)
+                                       not printed while the Discord bot reports `connected` (it asks there), nor
+                                       until a bot in use has been down for 120 s (a reconnect blip is not down)
     POST_DUE <name> <platform>[,...]   a browser fallback post is due: publish it in Chrome now (each name at most
                                        once per 30 min)
 
@@ -49,7 +50,20 @@ def discord_connected(now, path=None):
     except Exception:   # noqa: BLE001 - no file, broken file, odd values: not connected
         return False
 
-POLL = 5                                         # s between two polls
+
+DISCORD_UNUSED = ("off", "not installed")       # states (or no status file) that mean nobody asks in Discord
+
+
+def discord_unused(path=None):
+    """True when Discord is not in use here (no status file, switched off, library missing): POST_DAY at once."""
+    try:
+        return json.loads(Path(path or DISCORD_STATUS).read_text(encoding="utf-8")).get("state") in DISCORD_UNUSED
+    except FileNotFoundError:
+        return True
+    except Exception:   # noqa: BLE001 - a broken file: the bot exists, treat it as down (the grace period applies)
+        return False
+
+POLL = 5                                        # s between two polls
 LEARN_FROM = 8 * 60                              # Dutch minutes after midnight: PLAYBOOK_WEEK / LEARN_DAY not earlier
 POST_DAY_FROM = 8 * 60                           # Dutch minutes after midnight: POST_DAY is not printed earlier
 POST_DUE_EVERY = 30 * 60                         # s between two POST_DUE lines for the same name
@@ -207,6 +221,7 @@ class Watcher:
         self.sizes, self.folders = {}, {}  # what the last poll saw, for the stable-size check
         self.learning = set()             # ("week" | "daily", date) printed in this run
         self.post_day, self.post_due = set(), {}   # dates POST_DAY was printed; name -> epoch of its last POST_DUE
+        self.discord_down = None                   # epoch the bot was first seen down (in use, not connected)
 
     def poll(self, now=None):
         """Write the heartbeat and return the new lines."""
@@ -328,7 +343,12 @@ class Watcher:
                 or not postqueue.browser_on(q) or postqueue.per_day(q, now)["unposted"] <= 0):
             return []
         if discord_connected(now):   # Discord asks the morning list itself: one ask only
+            self.discord_down = None
             return []
+        if not discord_unused():     # the bot is in use but down: a reconnect blip lasts seconds, so wait it out
+            self.discord_down = now if self.discord_down is None else self.discord_down
+            if now - self.discord_down < DISCORD_FRESH:
+                return []
         self.post_day.add(today)
         return [f"POST_DAY {today}"]
 

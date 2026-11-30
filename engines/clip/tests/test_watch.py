@@ -237,6 +237,9 @@ class PostingLines(unittest.TestCase):
         for d in ("inbox", "plans", "streams"):
             (root / d).mkdir()
         self.root = root
+        patcher = mock.patch.object(watch, "DISCORD_STATUS", root / "discord-status.json")   # never the live bot's
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def watcher(self, queue=None):
         if queue is not None:
@@ -319,11 +322,32 @@ class PostingLines(unittest.TestCase):
         with mock.patch.object(watch, "discord_connected", return_value=True):
             self.assertEqual(w._posting(SAT_0801), [])
 
-    def test_post_day_printed_when_discord_stale(self):
+    def test_post_day_printed_when_discord_stale_for_the_grace_period(self):
         w = self.watcher(queue=self.on_with_unposted(2))
-        p = self.status_file("connected", SAT_0801 - 600)
-        with mock.patch.object(watch, "DISCORD_STATUS", p):
-            self.assertEqual(w._posting(SAT_0801), ["POST_DAY 2026-12-05"])
+        self.status_file("connected", SAT_0801 - 600)          # the bot stopped beating: down, maybe a hiccup
+        self.assertEqual(w._posting(SAT_0801), [])
+        self.assertEqual(w._posting(SAT_0801 + watch.DISCORD_FRESH - 1), [])
+        self.assertEqual(w._posting(SAT_0801 + watch.DISCORD_FRESH), ["POST_DAY 2026-12-05"])
+
+    def test_post_day_ignores_a_gateway_reconnect_blip(self):
+        # 2026-11-30: the bot said `connecting` for under a second during a routine Discord reconnect; one poll saw it
+        # and POST_DAY went out while Discord had already asked the morning list
+        w = self.watcher(queue=self.on_with_unposted(2))
+        self.status_file("connected", SAT_0801)
+        self.assertEqual(w._posting(SAT_0801), [])
+        self.status_file("connecting", SAT_0801 + 5)
+        self.assertEqual(w._posting(SAT_0801 + 5), [])
+        self.status_file("connected", SAT_0801 + 10)
+        self.assertEqual(w._posting(SAT_0801 + 10), [])
+        self.status_file("connecting", SAT_0801 + 200)         # a new blip starts the clock again
+        self.assertEqual(w._posting(SAT_0801 + 200), [])
+        self.status_file("connecting", SAT_0801 + 200 + watch.DISCORD_FRESH)
+        self.assertEqual(w._posting(SAT_0801 + 200 + watch.DISCORD_FRESH), ["POST_DAY 2026-12-05"])
+
+    def test_post_day_at_once_when_discord_is_not_used(self):
+        for state in ("off", "not installed"):
+            self.status_file(state, SAT_0801)
+            self.assertEqual(self.watcher(queue=self.on_with_unposted(2))._posting(SAT_0801), ["POST_DAY 2026-12-05"])
 
     def test_post_due_unaffected_by_discord(self):
         w = self.watcher(queue=self.browser_due_at(T))
@@ -346,6 +370,9 @@ class LearningLines(unittest.TestCase):
         self.data.mkdir()
         for d in ("inbox", "plans", "streams"):
             (self.root / d).mkdir()
+        patcher = mock.patch.object(watch, "DISCORD_STATUS", self.root / "discord-status.json")   # not the live bot
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def watcher(self, state=None, queue=None):
         if state is not None:
