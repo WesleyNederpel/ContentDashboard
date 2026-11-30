@@ -139,7 +139,7 @@ function setupEngines(home: HTMLElement, live: HTMLElement): void {
   const frame = document.createElement('iframe');
   frame.className = 'live-frame';
   frame.title = 'Live panel';
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
   frame.hidden = true;
   live.append(message, frame);
 
@@ -182,7 +182,7 @@ function setupEngines(home: HTMLElement, live: HTMLElement): void {
     message.hidden = running;
     message.textContent = liveEngine
       ? `The live engine is not running (${engineCardText(liveEngine).label.toLowerCase()}). The panel appears here when it is.`
-      : 'The live engine is starting. The panel appears here when it is running.';
+      : 'Waiting for engine status.';
   };
 
   render([]);

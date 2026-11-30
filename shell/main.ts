@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import electronUpdater from 'electron-updater';
 import { join } from 'node:path';
 import { acquireSingleInstance } from './single-instance.ts';
@@ -9,6 +9,7 @@ import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineStatus
 import { liveEngineSpec } from './live-engine.ts';
 import { portOwner } from './ports.ts';
 import { liveProbe } from './probes.ts';
+import { isAuthUrl, isPanelFrameUrl } from './external-links.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
@@ -122,7 +123,14 @@ function createWindow(iconPath: string): BrowserWindow {
   w.webContents.on('did-finish-load', sendEnginesStatus);
   // The window only ever shows our own UI file; the embedded panel (an iframe) keeps its own navigation.
   w.webContents.on('will-navigate', (event) => event.preventDefault());
-  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // The embedded panel's login buttons open in the system browser (OAuth redirects to localhost:4790); nothing else opens.
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAuthUrl(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  w.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && !isPanelFrameUrl(event.url)) event.preventDefault();
+  });
   void w.loadFile(join(import.meta.dirname, '..', 'ui', 'index.html'));
   // Closing hides to the tray; only tray Quit really exits.
   w.on('close', (event) => {
