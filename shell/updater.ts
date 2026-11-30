@@ -8,7 +8,7 @@ export interface AutoUpdaterLike {
   autoInstallOnAppQuit: boolean;
   on(event: string, listener: (...args: any[]) => void): unknown;
   checkForUpdates(): Promise<unknown>;
-  quitAndInstall(): void;
+  quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
 }
 
 export interface UpdaterDeps {
@@ -25,9 +25,27 @@ export interface Updater {
   getState(): UpdateState;
   lastBusyReason(): string;
   lastError(): string;
+  releaseNotes(): string;
 }
 
 const POLL_MS = 60_000;
+
+/** electron-updater gives notes as a string, an array of {version, note} or null; we keep plain text. */
+export function notesToText(raw: unknown): string {
+  const strip = (t: string): string => t.replace(/<[^>]*>/g, '').trim();
+  if (typeof raw === 'string') return strip(raw);
+  if (Array.isArray(raw)) {
+    return raw
+      .map((e: { version?: unknown; note?: unknown }) => {
+        const note = typeof e?.note === 'string' ? strip(e.note) : '';
+        const version = typeof e?.version === 'string' ? e.version : '';
+        return version && note ? `${version}\n${note}` : note || version;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  return '';
+}
 
 function shortMessage(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
@@ -44,6 +62,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   let installing = false;
   let busyReason = '';
   let errorText = '';
+  let notes = '';
   let cancelPoll: (() => void) | null = null;
 
   const set = (s: UpdateState): void => {
@@ -70,20 +89,37 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     busyReason = '';
     stopPoll();
     set('ready');
-    autoUpdater.quitAndInstall();
+    try {
+      autoUpdater.quitAndInstall(true, true);
+    } catch (e) {
+      installing = false;
+      errorText = shortMessage(e);
+      set('error');
+      return false;
+    }
     return true;
   }
 
   autoUpdater.on('checking-for-update', () => set('checking'));
-  autoUpdater.on('update-available', () => set('downloading'));
+  autoUpdater.on('update-available', (info?: { releaseNotes?: unknown }) => {
+    notes = notesToText(info?.releaseNotes);
+    set('downloading');
+  });
   autoUpdater.on('download-progress', () => set('downloading'));
   autoUpdater.on('update-not-available', () => set('none'));
-  autoUpdater.on('update-downloaded', () => {
+  autoUpdater.on('update-downloaded', (info?: { releaseNotes?: unknown }) => {
+    if (info?.releaseNotes !== undefined) notes = notesToText(info.releaseNotes);
     downloaded = true;
     void installIfIdle();
   });
   autoUpdater.on('error', (e: unknown) => {
     errorText = shortMessage(e);
+    if (installing) {
+      // The installer did not start: allow another try.
+      installing = false;
+      set('error');
+      return;
+    }
     // After the download the update is still there: keep waiting/ready.
     if (!downloaded) set('error');
   });
@@ -103,5 +139,6 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     getState: () => state,
     lastBusyReason: () => busyReason,
     lastError: () => errorText,
+    releaseNotes: () => notes,
   };
 }

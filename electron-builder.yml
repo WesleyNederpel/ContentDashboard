@@ -10,12 +10,13 @@ win:
   target: nsis
   icon: assets/icon.ico
 nsis:
-  oneClick: false
+  # One-click per-user install (no wizard, no "only for me / anyone" page): spec section 9.
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: false
-  # Hardcoded and dashed: must change together with productName. Spaces would make the
-  # file name differ from the (dashed) url in latest.yml and break auto-update downloads.
+  # Hardcoded to keep the file name stable and identical to the url in latest.yml (the
+  # default would derive it from productName); change it together with productName.
   artifactName: WesleyNederpel-Stream-App-Setup-${version}.${ext}
 # owner/repo are read from package.json "repository"
 publish:
   - provider: github
+    releaseType: release # published releases only: electron-updater ignores drafts

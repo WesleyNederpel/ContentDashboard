@@ -45,10 +45,10 @@ show(SCREENS[0]);
 // ---- Settings -> Updates ----
 interface StreamAppApi {
   version(): Promise<string>;
-  updateStatus(): Promise<{ state: string; error: string }>;
+  updateStatus(): Promise<{ state: string; error: string; notes: string }>;
   checkForUpdates(): Promise<void>;
   restartToUpdate(): Promise<{ installed: boolean; reason: string }>;
-  onUpdateState(cb: (s: { state: string; error?: string }) => void): void;
+  onUpdateState(cb: (s: { state: string; error?: string; notes?: string }) => void): void;
 }
 
 const api = (window as unknown as { streamApp?: StreamAppApi }).streamApp;
@@ -71,6 +71,9 @@ function setupUpdates(settings: HTMLElement): void {
   const version = document.createElement('p');
   const status = document.createElement('p');
   status.id = 'update-status';
+  const notes = document.createElement('pre');
+  notes.className = 'muted';
+  notes.hidden = true;
   const note = document.createElement('p');
   note.className = 'muted';
   const checkBtn = document.createElement('button');
@@ -80,12 +83,16 @@ function setupUpdates(settings: HTMLElement): void {
   restartBtn.type = 'button';
   restartBtn.textContent = 'Restart now';
   restartBtn.hidden = true;
-  section.append(heading, version, status, note, checkBtn, restartBtn);
+  section.append(heading, version, status, notes, note, checkBtn, restartBtn);
   settings.append(section);
 
-  const render = ({ state, error }: { state: string; error?: string }): void => {
+  const render = ({ state, error, notes: text }: { state: string; error?: string; notes?: string }): void => {
     status.textContent = state === 'error' && error ? `The update check failed: ${error}` : (STATE_TEXT[state] ?? state);
     restartBtn.hidden = state !== 'ready' && state !== 'waiting';
+    // Plain text only (textContent): release notes come from the network.
+    notes.textContent = text && !restartBtn.hidden ? `What's new:
+${text}` : '';
+    notes.hidden = !notes.textContent;
   };
   void api.version().then((v) => (version.textContent = `Version ${v}`));
   void api.updateStatus().then(render);

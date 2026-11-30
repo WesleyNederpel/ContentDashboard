@@ -28,7 +28,7 @@ function setupUpdates(): Updater {
   let updater: Updater | null = null;
   const notify = (state: UpdateState): void => {
     if (win && !win.isDestroyed()) {
-      win.webContents.send('update:state', { state, error: state === 'error' ? updater?.lastError() : undefined });
+      win.webContents.send('update:state', { state, error: state === 'error' ? updater?.lastError() : undefined, notes: updater?.releaseNotes() ?? '' });
     }
     trayUpdateText = state === 'waiting' ? 'Update ready, installs after the stream' : '';
     tray?.setUpdateStatus(trayUpdateText);
@@ -51,9 +51,10 @@ function setupUpdates(): Updater {
         getState: () => 'none',
         lastBusyReason: () => '',
         lastError: () => '',
+        releaseNotes: () => '',
       };
   ipcMain.handle('app:version', () => app.getVersion());
-  ipcMain.handle('update:status', () => ({ state: updater.getState(), error: updater.lastError() }));
+  ipcMain.handle('update:status', () => ({ state: updater.getState(), error: updater.lastError(), notes: updater.releaseNotes() }));
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:restart', async () => {
     const installed = await updater.installIfIdle();

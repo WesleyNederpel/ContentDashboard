@@ -13,8 +13,10 @@ function setup(probe: IdleProbe) {
     checkForUpdates: async () => {
       au.checks++;
     },
-    quitAndInstall: () => {
+    quitArgs: [] as unknown[],
+    quitAndInstall: (...args: unknown[]) => {
       au.installs++;
+      au.quitArgs = args;
     },
   });
   const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
@@ -117,4 +119,52 @@ test('an error after the download keeps waiting', async () => {
   await updater.check();
   assert.equal(updater.getState(), 'waiting');
   assert.equal(states.at(-1), 'waiting');
+});
+
+test('installs silently and forces the app to run afterwards', async () => {
+  const { au } = setup(async () => ({ busy: false }));
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(au.quitArgs, [true, true]);
+});
+
+test('quitAndInstall throwing resets the install guard and reports the error', async () => {
+  const { au, states, updater } = setup(async () => ({ busy: false }));
+  let fail = true;
+  au.quitAndInstall = (...args: unknown[]) => {
+    au.quitArgs = args;
+    if (fail) throw new Error('installer missing');
+    au.installs++;
+  };
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(states.at(-1), 'error');
+  assert.equal(updater.lastError(), 'installer missing');
+  fail = false;
+  assert.equal(await updater.installIfIdle(), true, 'a later try is not blocked by a stuck flag');
+  assert.equal(au.installs, 1);
+});
+
+test('an error event while installing also resets the guard', async () => {
+  const { au, states, updater } = setup(async () => ({ busy: false }));
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(au.installs, 1);
+  au.emit('error', new Error('could not start installer'));
+  assert.equal(states.at(-1), 'error');
+  assert.equal(await updater.installIfIdle(), true);
+  assert.equal(au.installs, 2);
+});
+
+test('keeps release notes from string, array and null update info', () => {
+  const { au, updater } = setup(async () => ({ busy: true, reason: 'live' }));
+  assert.equal(updater.releaseNotes(), '');
+  au.emit('update-available', { releaseNotes: 'Fixed the tray' });
+  assert.equal(updater.releaseNotes(), 'Fixed the tray');
+  au.emit('update-available', { releaseNotes: [{ version: '0.2.0', note: 'One' }, { version: '0.1.1', note: 'Two' }] });
+  assert.equal(updater.releaseNotes(), '0.2.0\nOne\n\n0.1.1\nTwo');
+  au.emit('update-downloaded', { releaseNotes: '<p>Hello <b>there</b></p>' });
+  assert.equal(updater.releaseNotes(), 'Hello there');
+  au.emit('update-available', { releaseNotes: null });
+  assert.equal(updater.releaseNotes(), '');
 });

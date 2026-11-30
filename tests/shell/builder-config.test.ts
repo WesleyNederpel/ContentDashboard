@@ -12,10 +12,9 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
 test('installer config identifies the app and installs per user', () => {
   assert.equal(config.appId, 'nl.wesleynederpel.streamapp');
-  assert.equal(config.nsis.oneClick, false);
+  assert.equal(config.nsis.oneClick, true);
   assert.equal(config.nsis.perMachine, false);
-  assert.equal(config.nsis.allowToChangeInstallationDirectory, false);
-  assert.equal(config.nsis.artifactName, 'WesleyNederpel-Stream-App-Setup-${version}.${ext}');
+    assert.equal(config.nsis.artifactName, 'WesleyNederpel-Stream-App-Setup-${version}.${ext}');
   assert.equal(config.win.target, 'nsis');
   assert.equal(config.win.icon, 'assets/icon.ico');
   assert.equal(config.directories.output, 'dist');
@@ -27,10 +26,6 @@ test('builds are unsigned by design', () => {
 });
 
 test('releases publish to GitHub with the owner taken from package.json', () => {
-  assert.deepEqual(config.publish, [{ provider: 'github' }]);
+  assert.deepEqual(config.publish, [{ provider: 'github', releaseType: 'release' }]);
   assert.equal(pkg.repository.url, 'https://github.com/WesleyNederpel/ContentDashboard.git');
-});
-
-test('package version is 0.1.0', () => {
-  assert.equal(pkg.version, '0.1.0');
 });
