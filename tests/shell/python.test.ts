@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { join } from 'node:path';
-import { findPython, clipCodeDir, clipEngineSpec, planClipEngine, CLIP_PORT, CLIP_IDENTITY_URL, type ExecFn } from '../../shell/python.ts';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { findPython, clipCodeDir, clipEngineSpec, planClipEngine, taskkillArgs, CLIP_PORT, CLIP_IDENTITY_URL, type ExecFn } from '../../shell/python.ts';
 import { startEngine, type EngineStatus } from '../../shell/engines.ts';
 import type { AppPaths } from '../../shell/live-engine.ts';
 
@@ -79,20 +81,22 @@ function fakeChild() {
   return c;
 }
 
-function spec(opts: { killTree?: (pid: number) => Promise<boolean> } = {}) {
+function spec(opts: { killPid?: (pid: number) => Promise<boolean>; localAppData?: string; onSpawn?: (o: SpawnOptions) => void } = {}) {
+  const localAppData = opts.localAppData ?? mkdtempSync(join(tmpdir(), 'clipspec-'));
   const spawned: { file: string; args: readonly string[]; opts: SpawnOptions }[] = [];
   const child = fakeChild();
   const s = clipEngineSpec(packaged, 'C:\\Python312\\python.exe', {
     clipData: 'D:\\ClipEditor',
-    localAppData: 'C:\\Users\\w\\AppData\\Local',
+    localAppData,
     baseEnv: { PATH: 'x', CLIPEDITOR_DATA: 'WRONG' },
     spawn: ((file: string, args: readonly string[], o: SpawnOptions) => {
       spawned.push({ file, args, opts: o });
+      opts.onSpawn?.(o); // the child writes to its inherited log handle while the shell still holds it open
       return child;
     }) as never,
-    killTree: opts.killTree ?? (async () => true),
+    killPid: opts.killPid ?? (async () => true),
   });
-  return { s, spawned, child };
+  return { s, spawned, child, localAppData };
 }
 
 test('spec: the clip engine on 8765, and ours means /api/engine says so', () => {
@@ -105,16 +109,19 @@ test('spec: the clip engine on 8765, and ours means /api/engine says so', () => 
 });
 
 test('spawn: python -B dashboard.py --engine from the installed code, env from Settings, stdin pipe, hidden', () => {
-  const { s, spawned, child } = spec();
+  const { s, spawned, child, localAppData } = spec();
   assert.equal(s.spawn(), child as unknown as ChildProcess);
   const [c] = spawned;
   assert.equal(c!.file, 'C:\\Python312\\python.exe');
   assert.deepEqual(c!.args, ['-B', join(clipCodeDir(packaged), 'scripts', 'dashboard.py'), '--engine']);
   const env = c!.opts.env as NodeJS.ProcessEnv;
   assert.equal(env.CLIPEDITOR_DATA, 'D:\\ClipEditor', 'from Settings, overriding the inherited value');
-  assert.equal(env.PYTHONPYCACHEPREFIX, join('C:\\Users\\w\\AppData\\Local', 'StreamApp', 'pycache'));
+  assert.equal(env.PYTHONPYCACHEPREFIX, join(localAppData, 'StreamApp', 'pycache'));
   assert.equal(env.PATH, 'x');
-  assert.deepEqual(c!.opts.stdio, ['pipe', 'ignore', 'ignore']);
+  const stdio = c!.opts.stdio as unknown[];
+  assert.equal(stdio[0], 'pipe');
+  assert.equal(typeof stdio[1], 'number', 'stdout goes to the engine log file, not away');
+  assert.equal(stdio[2], stdio[1], 'stderr too');
   assert.equal(c!.opts.windowsHide, true);
 });
 
@@ -127,10 +134,12 @@ test('graceful stop closes the child stdin (the engine stops on EOF), no signal,
 
 const settle = () => new Promise((r) => setImmediate(r));
 
-test('force stop is taskkill /PID <pid> /T /F; child.kill() only when that fails', async () => {
+test('force stop kills only the engine pid (no /T: detached vod/fetch workers must survive); child.kill() when that fails', async () => {
+  // Renders are aborted by the engine's graceful stop; a hung engine's leftover render is covered by reconcile_rendering.
+  assert.deepEqual(taskkillArgs(4242), ['/PID', '4242', '/F']);
   const pids: number[] = [];
   const ok = spec({
-    killTree: async (pid) => {
+    killPid: async (pid) => {
       pids.push(pid);
       return true;
     },
@@ -140,19 +149,66 @@ test('force stop is taskkill /PID <pid> /T /F; child.kill() only when that fails
   assert.deepEqual(pids, [4242]);
   assert.equal(ok.child.killed, 0);
 
-  const bad = spec({ killTree: async () => false });
+  const bad = spec({ killPid: async () => false });
   bad.s.forceKill!(bad.child as unknown as ChildProcess);
   await settle();
   assert.equal(bad.child.killed, 1);
 
   const throws = spec({
-    killTree: async () => {
+    killPid: async () => {
       throw new Error('no taskkill');
     },
   });
   throws.s.forceKill!(throws.child as unknown as ChildProcess);
   await settle();
   assert.equal(throws.child.killed, 1);
+});
+
+const logOf = (localAppData: string, name = 'clip-engine.log') => join(localAppData, 'StreamApp', 'logs', name);
+
+const writeToLog = (text: string) => (o: SpawnOptions) => writeFileSync((o.stdio as number[])[1]!, text);
+
+test('engine log: stdout and stderr go to StreamApp/logs/clip-engine.log under LOCALAPPDATA, appended per spawn', () => {
+  const localAppData = mkdtempSync(join(tmpdir(), 'clipspec-'));
+  spec({ localAppData, onSpawn: writeToLog('first run\n') }).s.spawn();
+  spec({ localAppData, onSpawn: writeToLog('second run\n') }).s.spawn();
+  assert.equal(readFileSync(logOf(localAppData), 'utf8'), 'first run\nsecond run\n');
+});
+
+test('engine log: over 5 MB it rotates to clip-engine.1.log before the next spawn', () => {
+  const localAppData = mkdtempSync(join(tmpdir(), 'clipspec-'));
+  mkdirSync(join(localAppData, 'StreamApp', 'logs'), { recursive: true });
+  writeFileSync(logOf(localAppData), Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
+  writeFileSync(logOf(localAppData, 'clip-engine.1.log'), 'older');
+  spec({ localAppData, onSpawn: writeToLog('fresh\n') }).s.spawn();
+  assert.equal(readFileSync(logOf(localAppData), 'utf8'), 'fresh\n');
+  assert.equal(readFileSync(logOf(localAppData, 'clip-engine.1.log')).length, 5 * 1024 * 1024 + 1);
+});
+
+test('engine log: a log that cannot be opened does not stop the engine (stdio falls back to ignore)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'clipspec-'));
+  mkdirSync(join(root, 'StreamApp'));
+  writeFileSync(join(root, 'StreamApp', 'logs'), 'a file where the log folder should be');
+  const { s, spawned } = spec({ localAppData: root });
+  s.spawn();
+  assert.deepEqual(spawned[0]!.opts.stdio, ['pipe', 'ignore', 'ignore']);
+});
+
+test('lastOutput: the last non-empty log line, at most 200 chars', () => {
+  const { s, localAppData } = spec();
+  assert.equal(s.lastOutput!(), undefined, 'no log yet');
+  mkdirSync(join(localAppData, 'StreamApp', 'logs'), { recursive: true });
+  writeFileSync(logOf(localAppData), 'old\nTraceback (most recent call last):\nImportError: no module named x\r\n\r\n  \n');
+  assert.equal(s.lastOutput!(), 'ImportError: no module named x');
+  writeFileSync(logOf(localAppData), 'y'.repeat(500) + '\n');
+  assert.equal(s.lastOutput!()!.length, 200);
+  rmSync(logOf(localAppData));
+  assert.ok(!existsSync(logOf(localAppData)));
+  assert.equal(s.lastOutput!(), undefined);
+});
+
+test('the clip spec names its own message for an engine of ours already on the port', () => {
+  assert.match(spec().s.takenByUs ?? '', /clip engine/i);
 });
 
 test('plan: no clipData setting: off, "not configured", nothing is looked up or started', async () => {

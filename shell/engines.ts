@@ -12,8 +12,12 @@ export interface EngineSpec {
   spawn(): ChildProcess;
   /** Graceful stop. Default: an IPC `{type:'stop'}` message (the live engine). The clip engine closes its stdin. */
   stop?(child: ChildProcess): void;
-  /** Force stop after STOP_FORCE_MS. Default: child.kill(). The clip engine kills its whole process tree. */
+  /** Force stop after STOP_FORCE_MS. Default: child.kill(). The clip engine kills just its pid (taskkill), never its detached workers. */
   forceKill?(child: ChildProcess): void;
+  /** The status reason when the port already has an engine of ours. Default: the old live autostart. */
+  takenByUs?: string;
+  /** The last line the engine printed (<= 200 chars), shown with a crash reason so a startup failure is readable. */
+  lastOutput?(): string | undefined;
 }
 
 export interface EngineStatus {
@@ -98,7 +102,7 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
   };
 
   const reportTaken = (owner: PortOwner): void =>
-    set('port_in_use', owner === 'ours' ? 'old autostart still running' : `port ${spec.port} is used by another program`);
+    set('port_in_use', owner === 'ours' ? (spec.takenByUs ?? 'old autostart still running') : `port ${spec.port} is used by another program`);
 
   const supervisor = createSupervisor({
     spawn: (): ChildLike => {
@@ -142,7 +146,13 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
         fastExits = deps.now() - startedAt >= STABLE_UPTIME_MS ? 0 : fastExits + 1;
         if (fastExits >= MAX_FAST_EXITS) {
           giveUp = true;
-          set('crashed', `exited ${fastExits} times in a row (code ${code ?? signal})`);
+          let last: string | undefined;
+          try {
+            last = spec.lastOutput?.()?.slice(0, 200);
+          } catch {
+            // No log to read: the plain reason is enough.
+          }
+          set('crashed', `exited ${fastExits} times in a row (code ${code ?? signal})${last ? `: ${last}` : ''}`);
         } else {
           set('starting', `restarting after exit (code ${code ?? signal})`);
         }

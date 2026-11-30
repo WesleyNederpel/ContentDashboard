@@ -3,13 +3,13 @@ import electronUpdater from 'electron-updater';
 import { join } from 'node:path';
 import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
-import { createUpdater, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
+import { createUpdater, waitingText, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
 import type { IdleProbe } from './idle.ts';
 import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineSpec, type EngineStatus } from './engines.ts';
 import { liveEngineSpec, type AppPaths } from './live-engine.ts';
 import { engineOwner, portOwner, type PortOwner } from './ports.ts';
 import { clipProbe, liveProbe } from './probes.ts';
-import { clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
+import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
 import { readSettings, settingsFile } from './settings.ts';
 import { isAuthUrl, isPanelFrameUrl } from './external-links.ts';
 
@@ -21,10 +21,11 @@ let tray: TrayHandle | null = null;
 let trayUpdateText = '';
 let quitting = false;
 // An update waits while a stream is live or a clip job (render, intake, fetch) is running.
-const idleProbes: IdleProbe[] = [liveProbe(), clipProbe()];
 // Engines (live and clip); statuses are pushed to the UI on every change.
 const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
+// The clip probe asks only while the clip engine is ours and running.
+const idleProbes: IdleProbe[] = [liveProbe(), clipProbe(() => engineStatuses.get('clip')?.state === 'running')];
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 function sendEnginesStatus(): void {
@@ -75,7 +76,7 @@ async function startClipEngine(paths: AppPaths): Promise<void> {
       return;
     }
     const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local');
-    launchEngine(clipEngineSpec(paths, plan.python, { clipData: plan.clipData, localAppData }), () => engineOwner(CLIP_PORT, CLIP_IDENTITY_URL));
+    launchEngine(clipEngineSpec(paths, plan.python, { clipData: plan.clipData, localAppData }), () => engineOwner(CLIP_PORT, CLIP_IDENTITY_URL, clipCodeDir(paths)));
   } catch (err) {
     engineStatuses.set('clip', { name: 'clip', state: 'crashed', reason: (err as Error).message });
     sendEnginesStatus();
@@ -95,7 +96,7 @@ function setupUpdates(): Updater {
     if (win && !win.isDestroyed()) {
       win.webContents.send('update:state', { state, error: state === 'error' ? updater?.lastError() : undefined, notes: updater?.releaseNotes() ?? '' });
     }
-    trayUpdateText = state === 'waiting' ? 'Update ready, installs after the stream' : '';
+    trayUpdateText = state === 'waiting' ? waitingText(updater?.lastBusyReason() ?? '') : '';
     tray?.setUpdateStatus(trayUpdateText);
   };
   const setTimer = (fn: () => void, ms: number): (() => void) => {

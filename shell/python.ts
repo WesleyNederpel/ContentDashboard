@@ -1,4 +1,5 @@
 import { execFile, spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { EngineSpec, EngineStatus } from './engines.ts';
 import type { AppPaths } from './live-engine.ts';
@@ -52,48 +53,106 @@ export function clipCodeDir(app: AppPaths): string {
 export interface ClipSpecOptions {
   /** Settings `clipData`: the ClipEditor data folder. */
   clipData: string;
-  /** %LOCALAPPDATA%: the bytecode cache goes under it, never next to the installed code. */
+  /** %LOCALAPPDATA%: the bytecode cache and the engine log go under its StreamApp folder, never next to the installed code. */
   localAppData: string;
   baseEnv?: NodeJS.ProcessEnv;
   spawn?: typeof nodeSpawn;
-  /** `taskkill /PID <pid> /T /F`; true when it succeeded. */
-  killTree?: (pid: number) => Promise<boolean>;
+  /** `taskkill /PID <pid> /F` (the engine only); true when it succeeded. */
+  killPid?: (pid: number) => Promise<boolean>;
 }
 
-const realKillTree = (pid: number): Promise<boolean> =>
+/** taskkill arguments for the engine pid. Deliberately no /T: see forceKill. */
+export const taskkillArgs = (pid: number): string[] => ['/PID', String(pid), '/F'];
+
+const realKillPid = (pid: number): Promise<boolean> =>
   new Promise((resolve) => {
-    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, (err) => resolve(!err));
+    execFile('taskkill', taskkillArgs(pid), { windowsHide: true }, (err) => resolve(!err));
   });
+
+const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const LOG_LINE_MAX = 200;
+const LOG_TAIL_BYTES = 8 * 1024;
+
+/** Opens the engine log for appending (rotating it to clip-engine.1.log above 5 MB); the fd is for the child's stdout and stderr. */
+function openEngineLog(file: string): number {
+  mkdirSync(dirname(file), { recursive: true });
+  try {
+    if (statSync(file).size > LOG_MAX_BYTES) {
+      const old = file.replace(/\.log$/, '.1.log');
+      rmSync(old, { force: true });
+      renameSync(file, old);
+    }
+  } catch {
+    // No log yet (or it cannot be rotated): append to what is there.
+  }
+  return openSync(file, 'a');
+}
+
+/** The last non-empty line of the log's tail, at most 200 chars; undefined without a log. */
+function lastLogLine(file: string): string | undefined {
+  if (!existsSync(file)) return undefined;
+  const fd = openSync(file, 'r');
+  try {
+    const size = statSync(file).size;
+    const len = Math.min(size, LOG_TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    const line = buf.toString('utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
+    return line?.slice(0, LOG_LINE_MAX);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 export function clipEngineSpec(app: AppPaths, python: string, opts: ClipSpecOptions): EngineSpec {
   const script = join(clipCodeDir(app), 'scripts', 'dashboard.py');
   const spawn = opts.spawn ?? nodeSpawn;
-  const killTree = opts.killTree ?? realKillTree;
+  const killPid = opts.killPid ?? realKillPid;
+  const logFile = join(opts.localAppData, 'StreamApp', 'logs', 'clip-engine.log');
   return {
     name: 'clip',
     port: CLIP_PORT,
     statusUrl: CLIP_IDENTITY_URL,
+    takenByUs: 'another clip engine is already running',
     spawn(): ChildProcess {
-      const child = spawn(python, ['-B', script, '--engine'], {
-        env: {
-          ...(opts.baseEnv ?? process.env),
-          CLIPEDITOR_DATA: opts.clipData,
-          PYTHONPYCACHEPREFIX: join(opts.localAppData, 'StreamApp', 'pycache'),
-        },
-        // stdin stays a pipe: closing it is the graceful stop (dashboard.py --engine stops on EOF).
-        stdio: ['pipe', 'ignore', 'ignore'],
-        windowsHide: true,
-      });
-      child.stdin?.on('error', () => {}); // EPIPE once the child is gone
-      return child;
+      // Output goes to the log, so a startup crash (import error, bad clipData) says why. Without a usable log: no output.
+      let fd: number | null = null;
+      try {
+        fd = openEngineLog(logFile);
+      } catch {
+        fd = null;
+      }
+      try {
+        const child = spawn(python, ['-B', script, '--engine'], {
+          env: {
+            ...(opts.baseEnv ?? process.env),
+            CLIPEDITOR_DATA: opts.clipData,
+            PYTHONPYCACHEPREFIX: join(opts.localAppData, 'StreamApp', 'pycache'),
+          },
+          // stdin stays a pipe: closing it is the graceful stop (dashboard.py --engine stops on EOF).
+          stdio: ['pipe', fd ?? 'ignore', fd ?? 'ignore'],
+          windowsHide: true,
+        });
+        child.stdin?.on('error', () => {}); // EPIPE once the child is gone
+        return child;
+      } finally {
+        if (fd !== null) closeSync(fd); // the child has its own copy of the handle
+      }
     },
     stop(child) {
       child.stdin?.end();
     },
+    // Kills only the engine pid, NOT its tree: the stream workers (vod.py / fetch.py) that vod.launch starts as children
+    // in their own process group must survive an engine stop (they resume on their own). Renders are already aborted by the
+    // engine's graceful stop (jobs.abort tree-kills them); a hung engine that leaves a render behind is covered by
+    // reconcile_rendering on the next start.
     forceKill(child) {
       const fallback = (): void => void child.kill();
       if (child.pid === undefined) return fallback();
-      killTree(child.pid).then((ok) => (ok ? undefined : fallback()), fallback);
+      killPid(child.pid).then((ok) => (ok ? undefined : fallback()), fallback);
+    },
+    lastOutput() {
+      return lastLogLine(logFile);
     },
   };
 }

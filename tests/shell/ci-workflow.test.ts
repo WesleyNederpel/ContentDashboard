@@ -25,3 +25,11 @@ test('the CI requirements file exists and does not ship inside engines/clip', ()
   assert.ok(existsSync(join(root, '.github', 'clip-ci-requirements.txt')));
   assert.ok(!existsSync(join(root, 'engines', 'clip', 'requirements-ci.txt')));
 });
+
+test('CI installs only what the clip tests import at module level (numpy, discord.py); the model and download tools are never imported unmocked', () => {
+  const req = readFileSync(join(root, '.github', 'clip-ci-requirements.txt'), 'utf8')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  assert.deepEqual(req, ['numpy', 'discord.py']);
+});

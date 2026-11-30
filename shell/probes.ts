@@ -67,23 +67,24 @@ async function readJson(fetchFn: FetchLike, url: string, timeoutMs: number): Pro
   return undefined;
 }
 
-const rowsOf = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null) : []);
-
 /**
- * Busy (reason 'clip job') while the clip engine is doing work an update would cut off:
- * - GET /api/jobs (JobQueue.recent): a job (preview/dry/render/prep) that is queued or running, or
- * - GET /api/activity (dashboard.activity_row per stream): a stream row of kind 'stream' with no error whose step is
- *   'intake' (new / downloading / transcribing / signals) or 'fetch' (moments / picked / fetching). Those run as detached
- *   vod.py / fetch.py workers, which are not in /api/jobs. A row with an error has stopped (Retry is offered).
- * Rows that wait for Claude or for the user in Review (moments, edit, preview, done) are not busy. Known limit: a worker
- * killed without updating its state leaves its row at intake/fetch until Retry. An engine that is down, slow or
- * answering garbage is idle, so it can never block an update forever.
+ * Busy (reason 'clip job') while the clip engine says it is doing work an update would cut off. It asks only
+ * GET /api/busy of our own --engine dashboard: any queued/running job plus the detached vod/fetch workers whose
+ * run.lock a living process on this PC holds (the dashboard decides; a stream's saved status is never used, it can be
+ * stale or synced from the other PC). It runs only while the clip engine is ours and running (`isRunning`): an old
+ * dashboard or a stopped engine is idle. A failed request is retried once; an engine that is down, slow or answering
+ * garbage is idle, so it can never block an update forever.
  */
-export function clipProbe(fetchFn: FetchLike = fetch, timeoutMs: number = PROBE_TIMEOUT_MS, base: string = CLIP_BASE_URL): IdleProbe {
+export function clipProbe(
+  isRunning: () => boolean,
+  fetchFn: FetchLike = fetch,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+  base: string = CLIP_BASE_URL,
+): IdleProbe {
   return async () => {
-    const [activity, jobs] = await Promise.all([readJson(fetchFn, `${base}/api/activity`, timeoutMs), readJson(fetchFn, `${base}/api/jobs`, timeoutMs)]);
-    const jobBusy = rowsOf(jobs).some((j) => j.state === 'queued' || j.state === 'running');
-    const workerBusy = rowsOf(activity).some((r) => r.kind === 'stream' && !r.error && (r.step === 'intake' || r.step === 'fetch'));
-    return jobBusy || workerBusy ? { busy: true, reason: 'clip job' } : { busy: false };
+    if (!isRunning()) return { busy: false };
+    const body = await readJson(fetchFn, `${base}/api/busy`, timeoutMs);
+    const busy = typeof body === 'object' && body !== null && (body as { busy?: unknown }).busy === true;
+    return busy ? { busy: true, reason: 'clip job' } : { busy: false };
   };
 }

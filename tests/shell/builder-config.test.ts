@@ -59,6 +59,12 @@ test('tools/ ships next to the engines (resources/tools holds ce.cmd) and the in
   const nsh = readFileSync(join(root, 'build', 'installer.nsh'), 'utf8');
   assert.match(nsh, /!macro customInstall[\s\S]*user-path\.ps1[\s\S]*-Action add[\s\S]*resources\\tools[\s\S]*!macroend/);
   assert.match(nsh, /!macro customUnInstall[\s\S]*user-path\.ps1[\s\S]*-Action remove[\s\S]*resources\\tools[\s\S]*!macroend/);
+  // A failed user-path.ps1 must not vanish: the exit code is popped and shown in the install log when it is not 0.
+  for (const macro of ['customInstall', 'customUnInstall']) {
+    const body = nsh.match(new RegExp(String.raw`!macro ${macro}[\s\S]*?!macroend`))![0];
+    assert.match(body, /nsExec::Exec[\s\S]*Pop \$0/, macro);
+    assert.match(body, /StrCmp \$0 "0" \+2[\s\S]*DetailPrint[\s\S]*\$0/, `${macro} reports a non-zero result`);
+  }
   assert.ok(!/setx/i.test(nsh), 'setx would truncate PATH at 1024 characters');
   assert.ok(!/HKLM|HKEY_LOCAL_MACHINE|machine/i.test(nsh), 'the user PATH only, never the machine PATH');
 });

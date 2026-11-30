@@ -2060,6 +2060,22 @@ class Handler(SettingsRoutes, JobRoutes, StreamRoutes, InboxRoutes, ScreenRoutes
             return self.send_error_json(404, "not found")
         self.send_json({"engine": True, "code": str(CODE)})
 
+    def api_busy(self):
+        """What an app update would cut off, for the shell's idle probe (engine mode only, like /api/engine). Only real
+        work counts: any queued or running job (not just the recent 20 the Activity screen shows) and the detached
+        vod.py / fetch.py workers whose run.lock is held by a living process on THIS PC. A stream's saved status
+        (e.g. `moments`, or `transcribing` from another PC's synced data) says nothing about a live worker."""
+        if not self.app.engine:
+            return self.send_error_json(404, "not found")
+        reasons = []
+        if self.app.jobs.busy():
+            reasons.append("clip job running or queued")
+        for s in streams.all_streams(self.app.streams_dir):
+            vod_id = str(s.get("vod", ""))
+            if vod_id.isdigit() and vod.is_running(self.app.work_dir(vod_id)):
+                reasons.append(f"stream {vod_id} worker running")
+        self.send_json({"busy": bool(reasons), "reasons": reasons})
+
     def api_videos(self):
         """The Videos screen's list (hidden ones left out); ?all=1 (Stats) keeps them, marked "hidden": their
         stats still count."""
@@ -2115,6 +2131,7 @@ def route(method, pattern, name):
 
 route("GET", r"^/api/heartbeat$", "api_heartbeat")
 route("GET", r"^/api/engine$", "api_engine")
+route("GET", r"^/api/busy$", "api_busy")
 route("GET", r"^/api/videos$", "api_videos")
 route("GET", r"^/api/videos/([^/]+)$", "api_video")
 route("GET", r"^/api/stats$", "api_stats")

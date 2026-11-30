@@ -87,69 +87,56 @@ test('a failed request is retried once before counting idle', async () => {
 });
 
 // ---- clipProbe ----
-// Fixtures copy the real shape: GET /api/activity = [dashboard.activity_row(...)] (+ the inbox row), GET /api/jobs =
-// JobQueue.recent() ({id, kind, state: queued|running|done|failed, ...}). engines/clip/tests/test_engine_identity.py
-// (ActivityShape) pins the activity keys.
-const stream = (step: string, extra: Record<string, unknown> = {}) => ({
-  kind: 'stream', id: '2001', title: 't', date: '2026-11-29', kept: 3, step, waiting_claude: false, error: null, retry: null, failed: [], ...extra,
-});
-const inbox = (step: string, extra: Record<string, unknown> = {}) => ({
-  kind: 'inbox', id: 'inbox', title: 'Inbox', step, waiting_claude: false, error: null, retry: null, failed: [], ...extra,
-});
-const job = (state: string) => ({ id: 1, kind: 'preview', state, code: null });
-const clipFetch = (activity: unknown, jobs: unknown = []) => async (url: string) => {
-  if (url.endsWith('/api/activity')) return new Response(JSON.stringify(activity));
-  if (url.endsWith('/api/jobs')) return new Response(JSON.stringify(jobs));
+// GET /api/busy is answered by the --engine dashboard: {"busy": bool, "reasons": [...]} (engines/clip/tests/test_engine_busy.py
+// pins it). The probe never reads stream statuses: those say nothing about a live worker.
+const busyBody = (busy: boolean, reasons: string[] = []) => ({ busy, reasons });
+const running = () => true;
+const clipFetch = (body: unknown, seen: string[] = []) => async (url: string) => {
+  seen.push(url);
+  if (url.endsWith('/api/busy')) return new Response(JSON.stringify(body));
   return new Response('nope', { status: 404 });
 };
 
-test('clip: nothing running is idle', async () => {
-  assert.deepEqual(await clipProbe(clipFetch([]))(), { busy: false });
-  assert.deepEqual(await clipProbe(clipFetch([stream('done'), stream('moments'), stream('edit'), inbox('edit')], [job('done'), job('failed')]))(), { busy: false });
+test('clip: the engine says it is idle', async () => {
+  assert.deepEqual(await clipProbe(running, clipFetch(busyBody(false)))(), { busy: false });
 });
 
-test('clip: an intake or fetch worker (detached, not in /api/jobs) is busy with reason clip job', async () => {
-  for (const step of ['intake', 'fetch']) {
-    assert.deepEqual(await clipProbe(clipFetch([stream(step)]))(), { busy: true, reason: 'clip job' }, step);
-  }
+test('clip: the engine says it is busy: reason clip job, from /api/busy only', async () => {
+  const seen: string[] = [];
+  assert.deepEqual(await clipProbe(running, clipFetch(busyBody(true, ['stream 1 worker running']), seen))(), { busy: true, reason: 'clip job' });
+  assert.deepEqual(seen, ['http://127.0.0.1:8765/api/busy']);
 });
 
-test('clip: a failed intake/fetch row (error set) is not running', async () => {
-  assert.deepEqual(await clipProbe(clipFetch([stream('fetch', { error: 'Fetch failed: x.', retry: 'fetch' }), stream('intake', { error: 'Intake failed: y.' })]))(), { busy: false });
-});
-
-test('clip: a queued or running job is busy', async () => {
-  assert.deepEqual(await clipProbe(clipFetch([], [job('done'), job('running')]))(), { busy: true, reason: 'clip job' });
-  assert.deepEqual(await clipProbe(clipFetch([], [job('queued')]))(), { busy: true, reason: 'clip job' });
+test('clip: when the clip engine is not ours and running, nothing is asked and it is idle', async () => {
+  let calls = 0;
+  const f = async () => {
+    calls += 1;
+    return new Response(JSON.stringify(busyBody(true)));
+  };
+  assert.deepEqual(await clipProbe(() => false, f)(), { busy: false });
+  assert.equal(calls, 0);
 });
 
 test('clip: an engine that is down, answers garbage or non-200 is idle', async () => {
-  assert.deepEqual(await clipProbe(async () => { throw new Error('ECONNREFUSED'); })(), { busy: false });
-  assert.deepEqual(await clipProbe(async () => new Response('<html>', { status: 200 }))(), { busy: false });
-  assert.deepEqual(await clipProbe(async () => new Response('{}', { status: 500 }))(), { busy: false });
-  assert.deepEqual(await clipProbe(clipFetch({ not: 'a list' }, 'nope'))(), { busy: false });
-});
-
-test('clip: one endpoint failing does not hide a busy answer from the other', async () => {
-  const onlyJobs = async (url: string) => {
-    if (url.endsWith('/api/jobs')) return new Response(JSON.stringify([job('running')]));
-    throw new Error('down');
-  };
-  assert.deepEqual(await clipProbe(onlyJobs)(), { busy: true, reason: 'clip job' });
+  assert.deepEqual(await clipProbe(running, async () => { throw new Error('ECONNREFUSED'); })(), { busy: false });
+  assert.deepEqual(await clipProbe(running, async () => new Response('<html>', { status: 200 }))(), { busy: false });
+  assert.deepEqual(await clipProbe(running, async () => new Response('{}', { status: 500 }))(), { busy: false });
+  assert.deepEqual(await clipProbe(running, clipFetch({ not: 'busy' }))(), { busy: false });
+  assert.deepEqual(await clipProbe(running, clipFetch({ busy: 'yes' }))(), { busy: false });
 });
 
 test('clip: a failed request is retried once', async () => {
   let calls = 0;
-  const flaky = async (url: string) => {
+  const flaky = async () => {
     calls += 1;
     if (calls === 1) throw new Error('boom');
-    return new Response(JSON.stringify(url.endsWith('/api/activity') ? [stream('fetch')] : []));
+    return new Response(JSON.stringify(busyBody(true)));
   };
-  assert.deepEqual(await clipProbe(flaky)(), { busy: true, reason: 'clip job' });
+  assert.deepEqual(await clipProbe(running, flaky)(), { busy: true, reason: 'clip job' });
 });
 
 test('clip: a hanging request is aborted after the timeout and is idle', async () => {
   const hang = (_url: string, init?: { signal?: AbortSignal }) =>
     new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('aborted'))));
-  assert.deepEqual(await clipProbe(hang, 30)(), { busy: false });
+  assert.deepEqual(await clipProbe(running, hang, 30)(), { busy: false });
 });

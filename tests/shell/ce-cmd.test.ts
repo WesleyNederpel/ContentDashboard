@@ -39,9 +39,9 @@ function layout(settings: string | null) {
   const appdata = join(dir, 'appdata');
   mkdirSync(join(appdata, pkg.productName), { recursive: true });
   if (settings !== null) writeFileSync(join(appdata, pkg.productName, 'settings.json'), settings);
-  const run = (args: string[]) => {
-    const env: Record<string, string | undefined> = { ...process.env, APPDATA: appdata, LOCALAPPDATA: join(dir, 'local') };
-    delete env.CLIPEDITOR_DATA;
+  const run = (args: string[], extraEnv: Record<string, string> = {}) => {
+    const env: Record<string, string | undefined> = { ...process.env, APPDATA: appdata, LOCALAPPDATA: join(dir, 'local'), ...extraEnv };
+    if (!('CLIPEDITOR_DATA' in extraEnv)) delete env.CLIPEDITOR_DATA;
     return spawnSync('cmd.exe', ['/d', '/c', join(dir, 'tools', 'ce.cmd'), ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
   };
   return { dir, run, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -104,6 +104,63 @@ test('ce exits with the script exit code', { skip }, () => {
   try {
     writeFileSync(join(l.dir, 'engines', 'clip', 'scripts', 'fail.py'), 'import sys\nsys.exit(7)\n');
     assert.equal(l.run(['fail.py']).status, 7);
+  } finally {
+    l.cleanup();
+  }
+});
+
+test('ce never falls back to an inherited CLIPEDITOR_DATA: without clipData in settings.json it refuses', { skip }, () => {
+  for (const settings of [null, '{}', JSON.stringify({ clipData: '' })]) {
+    const l = layout(settings);
+    try {
+      const r = l.run(['show.py'], { CLIPEDITOR_DATA: 'C:\inherited\live' });
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr + r.stdout, /clipData/);
+      assert.doesNotMatch(r.stdout, /inherited/, 'the script did not run');
+    } finally {
+      l.cleanup();
+    }
+  }
+});
+
+test('ce reads settings.json as UTF-8: a non-ASCII clipData path reaches the script intact (with and without a BOM)', { skip }, () => {
+  const data = 'D:\Clips \u00e9\u00e8 \u65e5\u672c\ClipEditor';
+  for (const bom of ['', '\ufeff']) {
+    const l = layout(bom + JSON.stringify({ clipData: data }));
+    try {
+      const r = l.run(['show.py']);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      // The script prints ASCII-escaped JSON, so it survives any console code page.
+      assert.equal(lastJson(r.stdout).data, data);
+    } finally {
+      l.cleanup();
+    }
+  }
+});
+
+test('ce handles a quoted script name with a space and keeps the arguments after it untouched', { skip }, () => {
+  const l = layout(JSON.stringify({ clipData: 'D:\C' }));
+  try {
+    copyFileSync(join(l.dir, 'engines', 'clip', 'scripts', 'show.py'), join(l.dir, 'engines', 'clip', 'scripts', 'my show.py'));
+    const r = l.run(['my show.py', 'a b', 'c']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.deepEqual(lastJson(r.stdout).argv, ['a b', 'c']);
+  } finally {
+    l.cleanup();
+  }
+});
+
+test('ce with only a plain python that is not 3.12 refuses with a clear line', { skip: process.platform === 'win32' ? false : 'Windows only' }, () => {
+  const l = layout(JSON.stringify({ clipData: 'D:\C' }));
+  try {
+    // A PATH with only a fake python (a 3.11) and the system tools; no py launcher.
+    mkdirSync(join(l.dir, 'bin'));
+    writeFileSync(join(l.dir, 'bin', 'python.cmd'), '@echo off\r\nif "%~1"=="-c" exit /b 1\r\necho Python 3.11.9\r\n');
+    const sys32 = join(process.env.SystemRoot ?? 'C:\Windows', 'System32');
+    const r = l.run(['show.py'], { PATH: [join(l.dir, 'bin'), sys32, join(sys32, 'WindowsPowerShell', 'v1.0')].join(';') });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr + r.stdout, /3\.12/);
+    assert.doesNotMatch(r.stdout, /"argv"/, 'the script did not run');
   } finally {
     l.cleanup();
   }

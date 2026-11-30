@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createUpdater, type UpdateState } from '../../shell/updater.ts';
+import { createUpdater, waitingText, type UpdateState } from '../../shell/updater.ts';
 import type { IdleProbe } from '../../shell/idle.ts';
 
 function setup(probe: IdleProbe, beforeInstall?: () => Promise<void>) {
@@ -199,4 +199,23 @@ test('a failing beforeInstall does not block the install', async () => {
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
   assert.equal(au.installs, 1);
+});
+
+test('waitingText names the real reason the update waits', () => {
+  assert.equal(waitingText('live'), 'Update ready, installs after the stream');
+  assert.equal(waitingText('clip job'), 'Update ready, installs when the clip job is done');
+  assert.equal(waitingText('something else'), 'Update ready, installs when the app is idle');
+  assert.equal(waitingText(''), 'Update ready, installs when the app is idle');
+});
+
+test('a waiting update notifies again when the busy reason changes (the tray text follows)', async () => {
+  let reason = 'live';
+  const { au, states, updater } = setup(async () => ({ busy: true, reason }));
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  const before = states.filter((s) => s === 'waiting').length;
+  reason = 'clip job';
+  await updater.installIfIdle();
+  assert.equal(updater.lastBusyReason(), 'clip job');
+  assert.equal(states.filter((s) => s === 'waiting').length, before + 1);
 });

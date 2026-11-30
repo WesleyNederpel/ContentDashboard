@@ -111,6 +111,26 @@ test('child exits 5x fast: crashed after the limit, no 6th spawn', async () => {
   assert.equal(s.children.length, 5);
 });
 
+test('crashed reason carries the last engine output line (at most 200 chars) when the spec has one', async () => {
+  const s = setup('free', true, false, { lastOutput: () => 'ImportError: ' + 'x'.repeat(300) });
+  await s.tick();
+  for (let i = 0; i < 5; i++) {
+    s.advance(100);
+    s.children[i]!.emit('exit', 1, null);
+    await s.tick();
+    if (i < 4) await s.fire(5_000 * 2 ** i);
+  }
+  const reason = s.engine.status().reason ?? '';
+  assert.match(reason, /^exited 5 times in a row \(code 1\): ImportError: x+$/);
+  assert.ok(reason.length <= 'exited 5 times in a row (code 1): '.length + 200);
+});
+
+test('port ours at start: the spec may name its own message (clip)', async () => {
+  const s = setup('ours', true, false, { takenByUs: 'another clip engine is already running' });
+  await s.tick();
+  assert.equal(s.engine.status().reason, 'another clip engine is already running');
+});
+
 test('a stable run (>= 10 min) resets the fast-exit count', async () => {
   const s = setup('free');
   await s.tick();

@@ -1,4 +1,5 @@
 import { connect as netConnect } from 'node:net';
+import { resolve as resolvePath } from 'node:path';
 
 export type PortOwner = 'free' | 'ours' | 'other';
 
@@ -49,12 +50,18 @@ export async function portOwner(port: number, statusUrl: string, deps: PortDeps 
   return (await deps.fetchOk(statusUrl)) ? 'ours' : 'other';
 }
 
+const samePath = (a: string, b: string): boolean => resolvePath(a).toLowerCase() === resolvePath(b).toLowerCase();
+
 /**
  * Like portOwner, but 'ours' needs the engine's identity: the url (the clip engine's /api/engine) must answer
- * `{"engine": true}`. An older dashboard on the same port answers the same other URLs but gives 404 here, so it is 'other'.
+ * `{"engine": true, "code": <dir>}` with `code` equal to this app's clip code dir (case-insensitive, normalized). An
+ * older dashboard on the same port gives 404 here, and an engine running another copy of the code (an old install,
+ * a dev checkout) is someone else's, so both are 'other'.
  */
-export async function engineOwner(port: number, identityUrl: string, deps: PortDeps = realDeps): Promise<PortOwner> {
+export async function engineOwner(port: number, identityUrl: string, expectedCode: string, deps: PortDeps = realDeps): Promise<PortOwner> {
   if (!(await deps.connect(port))) return 'free';
   const body = await (deps.fetchJson ?? (async () => null))(identityUrl);
-  return typeof body === 'object' && body !== null && (body as { engine?: unknown }).engine === true ? 'ours' : 'other';
+  if (typeof body !== 'object' || body === null) return 'other';
+  const { engine, code } = body as { engine?: unknown; code?: unknown };
+  return engine === true && typeof code === 'string' && code !== '' && samePath(code, expectedCode) ? 'ours' : 'other';
 }

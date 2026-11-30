@@ -82,8 +82,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     // Another caller may have started the install while we were awaiting the probes.
     if (installing) return false;
     if (!r.ok) {
+      const reasonChanged = busyReason !== (r.reason ?? 'unknown');
       busyReason = r.reason ?? 'unknown';
-      if (state !== 'waiting') set('waiting');
+      if (state !== 'waiting' || reasonChanged) set('waiting'); // a new reason re-notifies: the tray text names it
       cancelPoll ??= deps.setTimer(() => void installIfIdle(), POLL_MS);
       return false;
     }
@@ -148,4 +149,11 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     lastError: () => errorText,
     releaseNotes: () => notes,
   };
+}
+
+/** The tray/status line while an update waits: names what it waits for (`reason` is an idle probe's reason). */
+export function waitingText(reason: string): string {
+  if (reason === 'live') return 'Update ready, installs after the stream';
+  if (reason === 'clip job') return 'Update ready, installs when the clip job is done';
+  return 'Update ready, installs when the app is idle';
 }
