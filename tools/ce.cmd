@@ -4,6 +4,7 @@ rem Uses the app's own copy of the scripts (..\engines\clip\scripts next to this
 rem and CLIPEDITOR_DATA from clipData in the app's settings.json (%APPDATA%\WesleyNederpel Stream App\settings.json).
 rem It never uses an inherited CLIPEDITOR_DATA: without clipData in the settings it refuses.
 setlocal
+set "PYTHONUNBUFFERED=1"
 if "%~1"=="" (
   echo usage: ce ^<script[.py]^> [arguments]   e.g. ce prep.py
   exit /b 2

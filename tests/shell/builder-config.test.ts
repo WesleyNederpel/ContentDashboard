@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -55,6 +55,8 @@ test('tools/ ships next to the engines (resources/tools holds ce.cmd) and the in
   const tools = config.extraResources.find((r: { from: string }) => r.from === 'tools');
   assert.ok(tools, 'tools is an extraResources entry');
   assert.equal(tools.to, 'tools');
+  assert.equal(tools.filter, undefined, 'no filter: ce.py, ce.cmd and user-path.ps1 all ship');
+  assert.ok(existsSync(join(root, 'tools', 'ce.py')), 'tools/ce.py (the pipe-safe launcher) is in the folder that ships');
   assert.equal(config.nsis.include, 'build/installer.nsh');
   const nsh = readFileSync(join(root, 'build', 'installer.nsh'), 'utf8');
   assert.match(nsh, /!macro customInstall[\s\S]*user-path\.ps1[\s\S]*-Action add[\s\S]*resources\\tools[\s\S]*!macroend/);
