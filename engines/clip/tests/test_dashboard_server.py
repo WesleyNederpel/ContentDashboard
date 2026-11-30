@@ -243,6 +243,7 @@ class InboxPreviewRoutes(unittest.TestCase):
         self.assertEqual(resp.status, 200, data)
         e = inboxreview.load(self.app.review_dir)["funny"]
         self.assertEqual((e["state"], e["files"]), ("rendering", ["inbox/a.mp4"]))
+        self.assertEqual(e["pc"], streams.this_pc())
         self.assertEqual(self.queue.submitted[0][1][-1], "--preview")
 
     def test_inbox_preview_needs_dry_run(self):
@@ -738,7 +739,7 @@ class PairPreview(unittest.TestCase):
         self.assertEqual(set(self.queue.submitted[0][2]), {"plan", "stream", "candidate", "submitted"})
         self.queue.ends[0]({"code": 0, "lines": ["Preview: funny-v1.mp4"], "meta": self.queue.submitted[0][2]})
         e = inboxreview.get("funny", self.app.review_dir)
-        self.assertEqual(set(e), {"plan", "files", "state", "versions"})
+        self.assertEqual(set(e), {"plan", "files", "state", "versions", "pc"})
         self.assertEqual(set(e["versions"][0]), {"v", "file", "plan", "pc", "at"})
 
 

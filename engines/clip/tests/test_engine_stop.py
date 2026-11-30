@@ -18,6 +18,8 @@ import jobs  # noqa: E402
 import streams  # noqa: E402
 import vod  # noqa: E402
 
+PC = streams.this_pc()
+
 GRANDCHILD = (
     "import os, subprocess, sys, time\n"
     "kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
@@ -100,6 +102,22 @@ class TreeKill(unittest.TestCase):
         self.assertFalse(run.call_args[1].get("check"))
         proc.kill.assert_not_called()
 
+    def _abort_with_taskkill_code(self, code):
+        q = jobs.JobQueue()
+        proc = mock.Mock(pid=4242)
+        proc.poll.return_value = None
+        q.proc = proc
+        with mock.patch.object(jobs.subprocess, "run", return_value=mock.Mock(returncode=code)), \
+                mock.patch.object(jobs, "IS_WINDOWS", True):
+            q.abort()
+        return proc
+
+    def test_taskkill_process_not_found_is_success(self):
+        self._abort_with_taskkill_code(128).kill.assert_not_called()
+
+    def test_taskkill_other_failure_still_kills_wrapper(self):
+        self._abort_with_taskkill_code(5).kill.assert_called()
+
     def test_abort_falls_back_to_kill(self):
         q = jobs.JobQueue()
         proc = mock.Mock(pid=4242)
@@ -149,7 +167,8 @@ class TreeKill(unittest.TestCase):
 
 class Bytecode(unittest.TestCase):
     def test_job_env_has_no_bytecode(self):
-        with mock.patch.object(jobs.subprocess, "Popen", side_effect=OSError("stop here")) as popen:
+        with mock.patch.dict(os.environ), mock.patch.object(jobs.subprocess, "Popen", side_effect=OSError("stop here")) as popen:
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)   # the test must not pass on the outside value
             q = jobs.JobQueue()
             jid = q.submit("x", ["whatever"])
             wait_state(q, jid, ("done", "failed"))
@@ -163,7 +182,8 @@ class Bytecode(unittest.TestCase):
             return mock.Mock(pid=1)
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(vod.streams, "work_dir", lambda v: Path(tmp)):
+            with mock.patch.dict(os.environ), mock.patch.object(vod.streams, "work_dir", lambda v: Path(tmp)):
+                os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
                 vod.launch("123", popen)
         self.assertEqual(seen["env"]["PYTHONDONTWRITEBYTECODE"], "1")
 
@@ -182,7 +202,7 @@ class Reconcile(unittest.TestCase):
 
     def test_stream_clip_rendering_becomes_failed(self):
         streams.save({"vod": "9", "status": "previews", "clips": {
-            "c1": {"state": "rendering", "plan": "p.json"},
+            "c1": {"state": "rendering", "plan": "p.json", "pc": PC},
             "c2": {"state": "preview", "versions": [{"v": 1}]}}}, self.sdir)
         self.assertEqual(dashboard.reconcile_rendering(self.app), 1)
         clips = streams.load("9", self.sdir)["clips"]
@@ -191,7 +211,7 @@ class Reconcile(unittest.TestCase):
 
     def test_variant_pair_rendering_becomes_failed(self):
         streams.save({"vod": "9", "status": "previews", "clips": {
-            "c1": {"state": "rendering", "pair_round": 1, "pending": ["a", "b"], "failed_variants": []}}}, self.sdir)
+            "c1": {"state": "rendering", "pc": PC, "pair_round": 1, "pending": ["a", "b"], "failed_variants": []}}}, self.sdir)
         dashboard.reconcile_rendering(self.app)
         clip = streams.load("9", self.sdir)["clips"]["c1"]
         self.assertTrue(clip["state"].startswith("preview failed: "), clip["state"])
@@ -199,31 +219,90 @@ class Reconcile(unittest.TestCase):
         self.assertEqual(clip["failed_variants"], ["a", "b"])
 
     def test_inbox_entry_rendering_becomes_failed(self):
-        inboxreview.put("clip1", {"state": "rendering", "plan": "clip1.json"}, self.rdir)
+        inboxreview.put("clip1", {"state": "rendering", "plan": "clip1.json", "pc": PC}, self.rdir)
         inboxreview.put("clip2", {"state": "preview"}, self.rdir)
         dashboard.reconcile_rendering(self.app)
         self.assertTrue(inboxreview.get("clip1", self.rdir)["state"].startswith("preview failed: "))
         self.assertEqual(inboxreview.get("clip2", self.rdir)["state"], "preview")
 
     def test_nothing_changes_while_a_job_runs(self):
-        inboxreview.put("clip1", {"state": "rendering"}, self.rdir)
+        inboxreview.put("clip1", {"state": "rendering", "pc": PC}, self.rdir)
         self.app.jobs = mock.Mock(busy=lambda: True)
         self.assertEqual(dashboard.reconcile_rendering(self.app), 0)
         self.assertEqual(inboxreview.get("clip1", self.rdir)["state"], "rendering")
 
-    def test_serve_reconciles_first_and_engine_stop_aborts_and_joins(self):
+    def test_serve_reconciles_after_the_port_is_bound_and_engine_stop_aborts_and_joins(self):
         calls = []
         httpd = mock.Mock()
         httpd.serve_forever.side_effect = lambda: calls.append("serve")
-        with mock.patch.object(dashboard, "make_server", return_value=httpd), \
+        with mock.patch.object(dashboard, "make_server", lambda *a, **k: calls.append("bind") or httpd), \
                 mock.patch.object(dashboard, "reconcile_rendering", lambda app: calls.append("reconcile")), \
                 mock.patch.object(dashboard, "watch_stdin"), mock.patch.object(dashboard, "watch_auto_pick"), \
                 mock.patch.object(dashboard, "watch_idle"), mock.patch.object(dashboard.signal, "signal"), \
                 mock.patch.object(jobs.JobQueue, "abort", lambda s: calls.append("abort")), \
                 mock.patch.object(jobs.JobQueue, "join", lambda s, t=5: calls.append("join") or True):
             dashboard.serve(port=0, engine=True)
-        self.assertEqual(calls[:2], ["reconcile", "serve"])
-        self.assertEqual(calls[2:4], ["abort", "join"])
+        self.assertEqual(calls[:3], ["bind", "reconcile", "serve"])
+        self.assertEqual(calls[3:5], ["abort", "join"])
+
+    def test_failed_bind_resets_nothing(self):
+        called = []
+        with mock.patch.object(dashboard, "make_server", side_effect=OSError("port in use")), \
+                mock.patch.object(dashboard, "reconcile_rendering", lambda app: called.append(1)):
+            with self.assertRaises(OSError):
+                dashboard.serve(port=0)
+        self.assertEqual(called, [])
+
+    def test_other_pcs_item_is_left_alone(self):
+        streams.save({"vod": "9", "status": "previews", "clips": {"c1": {"state": "rendering", "pc": "OTHER-PC"}}},
+                     self.sdir)
+        inboxreview.put("clip1", {"state": "rendering", "pc": "OTHER-PC"}, self.rdir)
+        self.assertEqual(dashboard.reconcile_rendering(self.app), 0)
+        self.assertEqual(streams.load("9", self.sdir)["clips"]["c1"]["state"], "rendering")
+        self.assertEqual(inboxreview.get("clip1", self.rdir)["state"], "rendering")
+
+    def test_item_without_pc_is_reset_only_on_the_processor(self):
+        streams.save({"vod": "9", "status": "previews", "clips": {"c1": {"state": "rendering"}}}, self.sdir)
+        inboxreview.put("clip1", {"state": "rendering"}, self.rdir)
+        with mock.patch.object(dashboard.streams, "is_processor", return_value=False):
+            self.assertEqual(dashboard.reconcile_rendering(self.app), 0)
+        self.assertEqual(inboxreview.get("clip1", self.rdir)["state"], "rendering")
+        with mock.patch.object(dashboard.streams, "is_processor", return_value=True):
+            self.assertEqual(dashboard.reconcile_rendering(self.app), 2)
+        self.assertTrue(streams.load("9", self.sdir)["clips"]["c1"]["state"].startswith("preview failed"))
+        self.assertTrue(inboxreview.get("clip1", self.rdir)["state"].startswith("preview failed"))
+
+    def test_clips_as_a_list_does_not_block_other_streams(self):
+        streams.save({"vod": "8", "status": "previews", "clips": ["junk"]}, self.sdir)
+        streams.save({"vod": "9", "status": "previews", "clips": {"c1": {"state": "rendering", "pc": PC}}}, self.sdir)
+        self.assertEqual(dashboard.reconcile_rendering(self.app), 1)
+        self.assertTrue(streams.load("9", self.sdir)["clips"]["c1"]["state"].startswith("preview failed"))
+
+    def test_a_save_that_raises_is_logged_and_the_rest_continues(self):
+        streams.save({"vod": "8", "status": "previews", "clips": {"c1": {"state": "rendering", "pc": PC}}}, self.sdir)
+        inboxreview.put("clip1", {"state": "rendering", "pc": PC}, self.rdir)
+
+        def locked(state, d):
+            raise OSError("locked by OneDrive")
+
+        with mock.patch.object(dashboard.streams, "save", locked), mock.patch.object(dashboard.sys, "stderr") as err:
+            dashboard.reconcile_rendering(self.app)
+        self.assertTrue(err.write.called)
+        self.assertTrue(inboxreview.get("clip1", self.rdir)["state"].startswith("preview failed"))
+
+    def test_an_inbox_put_that_raises_does_not_stop_the_others(self):
+        inboxreview.put("a", {"state": "rendering", "pc": PC}, self.rdir)
+        inboxreview.put("b", {"state": "rendering", "pc": PC}, self.rdir)
+        real = inboxreview.put
+
+        def flaky(name, entry, d):
+            if name == "a":
+                raise OSError("locked")
+            return real(name, entry, d)
+
+        with mock.patch.object(dashboard.inboxreview, "put", flaky), mock.patch.object(dashboard.sys, "stderr"):
+            dashboard.reconcile_rendering(self.app)
+        self.assertTrue(inboxreview.get("b", self.rdir)["state"].startswith("preview failed"))
 
     def test_stop_engine_aborts_joins_and_closes_discord(self):
         calls = []

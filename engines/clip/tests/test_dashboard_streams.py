@@ -517,6 +517,7 @@ class Streams(unittest.TestCase):
         self.assertEqual(job["kind"], "preview")
         self.assertIsInstance(job["meta"]["submitted"], float)
         self.assertEqual((self.clip()["state"], self.clip()["plan"]), ("rendering", "c01.json"))
+        self.assertEqual(self.clip()["pc"], streams.this_pc())   # reconcile resets only what this PC started
         self.end_preview(job, 1)
         clip = self.clip()
         self.assertEqual(clip["state"], "preview")

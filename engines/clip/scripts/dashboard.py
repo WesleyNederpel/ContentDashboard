@@ -872,10 +872,10 @@ class JobRoutes:
             job_id = app.jobs.submit(kind, jobs.command(kind, p), meta, on_done,
                                      on_end=lambda job: preview_ended(app, job, vod_id, cid, tip))
             if variant:
-                clip["state"] = "rendering"
+                clip.update(state="rendering", pc=streams.this_pc())
                 _start_variant(clip, p.name, variant, rnd, new)
             else:
-                clip.update(state="rendering", plan=p.name)
+                clip.update(state="rendering", plan=p.name, pc=streams.this_pc())
             streams.save(state, app.streams_dir)
             _note_quietly(state, app.notes_dir)
         self.send_json({"id": job_id})
@@ -908,10 +908,10 @@ class JobRoutes:
             if paired or entry.get("pick"):   # A's and B's sources both stay listed (watch.new_inbox_files)
                 files = list(dict.fromkeys([*map(str, _as_list(entry.get("files"))), *files]))
             if variant:
-                entry.update(files=files, state="rendering")
+                entry.update(files=files, state="rendering", pc=streams.this_pc())
                 _start_variant(entry, p.name, variant, rnd, new)
             else:
-                entry.update(plan=p.name, files=files, state="rendering")
+                entry.update(plan=p.name, files=files, state="rendering", pc=streams.this_pc())
             if data.get("type") == "long":
                 entry["long"] = True
             if folder:
@@ -2297,22 +2297,45 @@ def reconcile_rendering(app):
         if item.get("state") == "rendering":   # a pending list that did not settle it
             item["state"] = f"preview failed: {why}"
 
+    def ours(item, processor):   # only what this PC started (the data syncs: the other PC may be rendering)
+        pc = str(item.get("pc") or "").upper()
+        return pc == streams.this_pc() if pc else processor
+
+    def skip(what, e):
+        print(f"reconcile: skipped {what}: {type(e).__name__}: {e}", file=sys.stderr)
+
     count = 0
     with app.state_lock:
-        for state in streams.all_streams(app.streams_dir):
-            hit = [c for c in (state.get("clips") or {}).values()
-                   if isinstance(c, dict) and c.get("state") == "rendering"]
-            for clip in hit:
-                fail(clip)
-            if hit:
-                streams.save(state, app.streams_dir)
-                _note_quietly(state, app.notes_dir)
-                count += len(hit)
-        for name, entry in inboxreview.load(app.review_dir).items():
-            if entry.get("state") == "rendering":
-                fail(entry)
-                inboxreview.put(name, entry, app.review_dir)
-                count += 1
+        try:
+            processor = streams.is_processor(app.streams_dir)
+            all_states = streams.all_streams(app.streams_dir)
+        except Exception as e:
+            skip("the streams", e)
+            processor, all_states = False, []
+        for state in all_states:
+            try:
+                hit = [c for c in _clip_map(state).values() if c.get("state") == "rendering" and ours(c, processor)]
+                for clip in hit:
+                    fail(clip)
+                if hit:
+                    streams.save(state, app.streams_dir)
+                    _note_quietly(state, app.notes_dir)
+                    count += len(hit)
+            except Exception as e:
+                skip(f"stream {state.get('vod')}", e)
+        try:
+            entries = inboxreview.load(app.review_dir)
+        except Exception as e:
+            skip("the inbox review", e)
+            entries = {}
+        for name, entry in entries.items():
+            try:
+                if isinstance(entry, dict) and entry.get("state") == "rendering" and ours(entry, processor):
+                    fail(entry)
+                    inboxreview.put(name, entry, app.review_dir)
+                    count += 1
+            except Exception as e:
+                skip(f"inbox entry {name}", e)
     return count
 
 
@@ -2332,13 +2355,13 @@ def serve(port=PORT, on_ready=None, engine=False, stdin=None):
     """engine: no idle exit; stops when stdin closes (watch_stdin) or on SIGINT/SIGTERM/Ctrl+Break, and then
     kills the job that is running (stop_engine)."""
     app = App(jobs=jobs.JobQueue(), port=port)
-    reconcile_rendering(app)   # every mode: a render cut off by the last stop must not stay `rendering`
     try:   # late: discord.py is optional; without it Settings -> Discord says "not installed"
         import discordbot
         app.discord = discordbot.Bot(app)
     except ImportError:
         pass
     httpd = make_server(port, app)
+    reconcile_rendering(app)   # only now the port is ours: another dashboard may be rendering (a failed bind raises above)
     if app.discord is not None and discord_settings()["on"]:
         app.discord.start()
     if engine:

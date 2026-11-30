@@ -144,7 +144,7 @@ class JobQueue:
             try:
                 done = subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], check=False,
                                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                if done.returncode == 0:
+                if done.returncode in (0, 128):   # 128: the process is already gone
                     return
             except OSError:
                 pass
