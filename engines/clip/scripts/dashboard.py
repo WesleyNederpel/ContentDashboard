@@ -19,6 +19,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -2237,10 +2238,20 @@ def watch_auto_pick(app, every=AUTO_PICK_EVERY):
 
 
 
+class ExclusiveServer(ThreadingHTTPServer):
+    """No port sharing: on Windows SO_REUSEADDR lets a second server bind a port that is in use, without error."""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def make_server(port=PORT, app=None):
     app = app or App(port=port)
     handler = type("BoundHandler", (Handler,), {"app": app})
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd = ExclusiveServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     app.port = httpd.server_port
     httpd.app = app

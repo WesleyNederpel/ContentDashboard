@@ -320,6 +320,52 @@ class Reconcile(unittest.TestCase):
         self.assertLess(time.time() - t0, 5)
 
 
+class ExclusiveBind(unittest.TestCase):
+    """Real sockets on an ephemeral port: Windows lets two SO_REUSEADDR servers share a port without error."""
+    def plain(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        self.addCleanup(srv.server_close)
+        return srv
+
+    def ours(self, port=0):
+        srv = dashboard.make_server(port, dashboard.App(port=port))
+        self.addCleanup(srv.server_close)
+        return srv
+
+    def test_make_server_refuses_a_port_held_by_a_plain_server(self):
+        held = self.plain()
+        with self.assertRaises(OSError):
+            self.ours(held.server_port)
+
+    def test_a_plain_server_refuses_a_port_held_by_make_server(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        mine = self.ours()
+        with self.assertRaises(OSError):
+            other = ThreadingHTTPServer(("127.0.0.1", mine.server_port), BaseHTTPRequestHandler)
+            other.server_close()
+
+    def test_make_server_refuses_a_port_held_by_make_server(self):
+        mine = self.ours()
+        with self.assertRaises(OSError):
+            self.ours(mine.server_port)
+
+    def test_port_can_be_rebound_after_server_close(self):
+        first = dashboard.make_server(0, dashboard.App(port=0))
+        port = first.server_port
+        first.server_close()
+        self.ours(port)
+
+    def test_serve_with_a_held_port_raises_and_does_not_reconcile(self):
+        held = self.plain()
+        called = []
+        import socketserver   # red state must not hang: a bound server would serve forever
+        with mock.patch.object(dashboard, "reconcile_rendering", lambda app: called.append(1)),                 mock.patch.object(dashboard, "watch_idle"), mock.patch.object(dashboard, "watch_auto_pick"),                 mock.patch.object(socketserver.BaseServer, "serve_forever", side_effect=RuntimeError("bound")):
+            with self.assertRaises(OSError):
+                dashboard.serve(port=held.server_port)
+        self.assertEqual(called, [])
+
+
 class EngineFlags(unittest.TestCase):
     def _serve(self, engine):
         started = []
