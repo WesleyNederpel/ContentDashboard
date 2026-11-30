@@ -1,0 +1,2 @@
+{"page1": {"items": [{"contentDetails": {"videoId": "short1"}}, {"contentDetails": {"videoId": "long1"}}], "nextPageToken": "P2"},
+ "P2": {"items": [{"contentDetails": {"videoId": "short2"}}]}}

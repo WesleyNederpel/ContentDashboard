@@ -1,0 +1,4 @@
+{"data": [
+  {"id": "4001", "stream_id": "40000000004", "user_id": "555", "user_login": "vriend", "user_name": "Vriend", "title": "Vriend avond", "description": "", "created_at": "2026-11-02T19:30:00Z", "published_at": "2026-11-02T19:30:00Z", "url": "https://www.twitch.tv/videos/4001", "thumbnail_url": "", "viewable": "public", "view_count": 20, "language": "nl", "type": "archive", "duration": "4h0m0s", "muted_segments": null},
+  {"id": "4000", "stream_id": "40000000005", "user_id": "555", "user_login": "vriend", "user_name": "Vriend", "title": "Vriend gisteren", "description": "", "created_at": "2026-11-01T19:30:00Z", "published_at": "2026-11-01T19:30:00Z", "url": "https://www.twitch.tv/videos/4000", "thumbnail_url": "", "viewable": "public", "view_count": 18, "language": "nl", "type": "archive", "duration": "2h0m0s", "muted_segments": null}
+], "pagination": {}}

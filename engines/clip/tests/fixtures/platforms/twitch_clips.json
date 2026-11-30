@@ -1,0 +1,5 @@
+{"data": [
+  {"id": "ClipWithOffset", "url": "https://clips.twitch.tv/ClipWithOffset", "broadcaster_id": "141981764", "creator_name": "kijker1", "video_id": "2001", "game_id": "27471", "language": "nl", "title": "Die creeper!", "view_count": 120, "created_at": "2026-11-02T19:40:00Z", "thumbnail_url": "", "duration": 30.0, "vod_offset": 1957, "is_featured": false},
+  {"id": "ClipFresh", "url": "https://clips.twitch.tv/ClipFresh", "broadcaster_id": "141981764", "creator_name": "kijker2", "video_id": "", "game_id": "27471", "language": "nl", "title": "Net gemaakt", "view_count": 7, "created_at": "2026-11-02T19:10:00Z", "thumbnail_url": "", "duration": 25.5, "vod_offset": null, "is_featured": false},
+  {"id": "ClipOtherVod", "url": "https://clips.twitch.tv/ClipOtherVod", "broadcaster_id": "141981764", "creator_name": "kijker3", "video_id": "2002", "game_id": "27471", "language": "nl", "title": "Van een andere stream", "view_count": 3, "created_at": "2026-11-02T19:20:00Z", "thumbnail_url": "", "duration": 20.0, "vod_offset": 900, "is_featured": false}
+], "pagination": {"cursor": "CUR1"}}

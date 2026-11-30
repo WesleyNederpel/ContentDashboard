@@ -1,0 +1,7 @@
+{"page1": {"data": [
+   {"id": "1801", "caption": "Mijn fail is nu een easter egg 🔥 #minecraft", "media_product_type": "REELS", "permalink": "https://www.instagram.com/reel/AAA/", "timestamp": "2026-11-02T18:30:00+0000", "like_count": 300, "comments_count": 9},
+   {"id": "1802", "caption": "photo", "media_product_type": "FEED", "permalink": "https://www.instagram.com/p/BBB/", "timestamp": "2026-11-01T10:00:00+0000"}],
+   "paging": {"cursors": {"after": "X"}, "next": "https://graph.instagram.com/me/media?after=X"}},
+ "page2": {"data": [
+   {"id": "1803", "caption": "NIET DE KIP", "media_product_type": "REELS", "permalink": "https://www.instagram.com/reel/CCC/", "timestamp": "2026-10-29T18:00:00+0000", "like_count": 50, "comments_count": 1}],
+   "paging": {"cursors": {"after": "Y"}}}}

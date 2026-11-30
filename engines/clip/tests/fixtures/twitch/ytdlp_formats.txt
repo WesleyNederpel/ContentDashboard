@@ -1,0 +1,16 @@
+[twitch:vod] Extracting URL: https://www.twitch.tv/videos/2000000001
+[twitch:vod] 2000000001: Downloading stream metadata GraphQL
+[twitch:vod] 2000000001: Downloading video access token GraphQL
+[twitch:vod] 2000000001: Downloading m3u8 information
+[twitch:vod] 2000000001: Downloading storyboard metadata JSON
+[info] Available formats for v2000000001:
+ID         EXT   RESOLUTION FPS |   FILESIZE   TBR PROTO | VCODEC      ACODEC     ABR MORE INFO
+------------------------------------------------------------------------------------------------
+sb1        mhtml 160x90       0 |                  mhtml | images                     storyboard
+sb0        mhtml 220x124      0 |                  mhtml | images                     storyboard
+Audio_Only mp4   audio only     | ~145.74MiB  206k m3u8  | audio only  mp4a.40.2 206k
+160p       mp4   284x160     30 | ~177.51MiB  251k m3u8  | avc1.4D400C mp4a.40.2
+360p       mp4   640x360     30 | ~460.43MiB  651k m3u8  | avc1.4D401E mp4a.40.2
+480p       mp4   852x480     30 | ~953.72MiB 1349k m3u8  | avc1.4D401F mp4a.40.2
+720p60     mp4   1280x720    60 | ~  2.25GiB 3257k m3u8  | avc1.4D4020 mp4a.40.2
+1080p60    mp4   1920x1080   60 | ~  5.23GiB 7576k m3u8  | avc1.4D402A mp4a.40.2      Source

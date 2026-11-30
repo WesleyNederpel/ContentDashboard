@@ -1,0 +1,8 @@
+{"items": [
+ {"id": "short1", "snippet": {"title": "Mijn fail is nu een easter egg #shorts", "publishedAt": "2026-11-02T18:00:00Z"},
+  "statistics": {"viewCount": "1520", "likeCount": "88", "commentCount": "4"}, "contentDetails": {"duration": "PT29S"}},
+ {"id": "long1", "snippet": {"title": "Full stream", "publishedAt": "2026-10-01T18:00:00Z"},
+  "statistics": {"viewCount": "50", "likeCount": "2", "commentCount": "0"}, "contentDetails": {"duration": "PT4M2S"}},
+ {"id": "short2", "snippet": {"title": "NIET DE KIP", "publishedAt": "2026-10-29T18:00:00Z"},
+  "statistics": {"viewCount": "900", "commentCount": "1"}, "contentDetails": {"duration": "PT1M5S"}}
+]}

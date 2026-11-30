@@ -1,0 +1,33 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Anton,115,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,0,1,9,4,5,120,180,0,1
+Style: Hook,Segoe UI,130,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,4,5,40,40,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:00.00,0:00:07.00,Hook,,0,0,0,,{\pos(540,636)\blur2\fscx70\fscy70\t(0,120,\fscx100\fscy100)}Dit is {\c&H002D2DFF&}echt{\c&H00FFFFFF&} gek
+Dialogue: 1,0:00:07.15,0:00:08.65,Hook,,0,0,0,,{\pos(540,1480)\fs96\blur2\fscx260\fscy260\frz-8\t(0,120,\fscx92\fscy92\frz3)\t(120,200,\fscx104\fscy104\frz-1.5)\t(200,280,\fscx100\fscy100\frz0)}twitch.tv/{\c&H00FF4691&}WesleyNederpel{\c&H00FFFFFF&}
+Dialogue: 0,0:00:00.00,0:00:00.32,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}YO{\c&H00FFFFFF&} CHAT
+Dialogue: 0,0:00:00.32,0:00:00.62,Caption,,0,0,0,,{\pos(540,1000)}YO {\c&H0000E6FF&}CHAT{\c&H00FFFFFF&}
+Dialogue: 0,0:00:00.62,0:00:00.92,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}DIT{\c&H00FFFFFF&} IS
+Dialogue: 0,0:00:00.92,0:00:01.32,Caption,,0,0,0,,{\pos(540,1000)}DIT {\c&H0000E6FF&}IS{\c&H00FFFFFF&}
+Dialogue: 0,0:00:01.32,0:00:02.00,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}ONGELOOFLIJK{\c&H00FFFFFF&}
+Dialogue: 0,0:00:02.40,0:00:02.72,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}KIJK{\c&H00FFFFFF&} DAN (WACHT)
+Dialogue: 0,0:00:02.72,0:00:03.02,Caption,,0,0,0,,{\pos(540,1000)}KIJK {\c&H0000E6FF&}DAN{\c&H00FFFFFF&} (WACHT)
+Dialogue: 0,0:00:03.02,0:00:03.42,Caption,,0,0,0,,{\pos(540,1000)}KIJK DAN {\c&H0000E6FF&}(WACHT){\c&H00FFFFFF&}
+Dialogue: 0,0:00:03.42,0:00:03.82,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}ECHT?{\c&H00FFFFFF&}
+Dialogue: 0,0:00:03.82,0:00:04.12,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}NEE{\c&H00FFFFFF&} HE!
+Dialogue: 0,0:00:04.12,0:00:04.42,Caption,,0,0,0,,{\pos(540,1000)}NEE {\c&H0000E6FF&}HE!{\c&H00FFFFFF&}
+Dialogue: 0,0:00:04.42,0:00:05.00,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}SERIEUS{\c&H00FFFFFF&}
+Dialogue: 0,0:00:05.00,0:00:05.42,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}BOUNTY{\c&H00FFFFFF&} SMP
+Dialogue: 0,0:00:05.42,0:00:05.82,Caption,,0,0,0,,{\pos(540,1000)}BOUNTY {\c&H0000E6FF&}SMP{\c&H00FFFFFF&}
+Dialogue: 0,0:00:05.82,0:00:06.22,Caption,,0,0,0,,{\pos(540,1000)\fscx80\fscy80\t(0,80,\fscx100\fscy100)}{\c&H0000E6FF&}20.000{\c&H00FFFFFF&} KILLS
+Dialogue: 0,0:00:06.22,0:00:07.00,Caption,,0,0,0,,{\pos(540,1000)}20.000 {\c&H0000E6FF&}KILLS{\c&H00FFFFFF&}

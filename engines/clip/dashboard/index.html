@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipEditor</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/chart.umd.min.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#" id="skip-link">Skip to content</a>
+<aside id="sidebar">
+  <a class="brand" href="#review" aria-label="ClipEditor, Review"><img src="icon.png" alt="" onerror="this.remove()"><span>Clip<em>Editor</em></span></a>
+  <nav id="nav">
+    <a href="#review" data-tab="review" aria-label="Review" title="Review"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span class="label">Review</span><span class="count" id="count-review"></span></a>
+    <a href="#activity" data-tab="activity" aria-label="Activity" title="Activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="label">Activity</span><span class="count" id="count-activity"></span></a>
+    <a href="#videos" data-tab="videos" aria-label="Videos" title="Videos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg><span class="label">Videos</span></a>
+    <a href="#stats" data-tab="stats" aria-label="Stats" title="Stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M6 16v-5M11 16V6M16 16v-8"/></svg><span class="label">Stats</span></a>
+    <a href="#library" data-tab="library" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="label">Library</span></a>
+    <a href="#settings" data-tab="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="label">Settings</span></a>
+  </nav>
+  <div id="claude-status" class="claude-status" role="status"><span class="dot"></span><span class="label">Checking Claude…</span></div>
+</aside>
+
+<div class="content">
+<div id="banner"></div>
+
+<main tabindex="-1">
+  <h1 class="visually-hidden">ClipEditor</h1>
+  <section id="tab-review" class="tab review-screen">
+    <div class="toolbar"><h2>Review</h2></div>
+    <div id="review-items" class="review-cards"></div>
+  </section>
+
+  <section id="tab-videos" class="tab">
+    <div class="toolbar"><h2>Videos</h2><input id="video-filter" type="search" placeholder="Filter videos…"></div>
+    <div id="queue" class="panel"></div>
+    <div id="video-grid" class="grid"></div>
+    <div id="video-detail" class="panel hidden"></div>
+  </section>
+
+  <section id="tab-activity" class="tab">
+    <div class="toolbar"><h2>Activity</h2>
+      <label class="switch"><input type="checkbox" id="stream-proc"><span>Process streams on this PC</span></label></div>
+    <div class="panel">
+      <p id="stream-proc-note" class="muted small-text"></p>
+      <div class="row-controls">
+        <button id="stream-latest" class="primary">Process latest stream</button>
+        <form id="stream-form" class="inline-form">
+          <input id="stream-link" type="text" placeholder="Twitch VOD link or number" autocomplete="off" aria-label="Twitch VOD link or number">
+          <button id="stream-go">Process</button>
+        </form>
+      </div>
+      <div id="stream-msg" class="errors"></div>
+    </div>
+    <div class="panel"><div id="activity-list"></div></div>
+    <div class="panel hidden" id="stream-detail"></div>
+  </section>
+
+  <section id="tab-stats" class="tab">
+    <div class="toolbar"><h2>Stats</h2>
+      <div class="status"><span id="refresh-state"></span><button id="refresh-btn" class="small">Refresh stats</button></div></div>
+    <div id="learning-state" class="chips"></div>
+    <div id="stat-tiles" class="tiles"></div>
+    <div class="cols">
+      <div class="panel col"><h2>Top videos</h2><table id="top-table" class="table"></table></div>
+      <div class="panel col wide">
+        <div class="toolbar"><h2>Views over time</h2><select id="growth-video"></select></div>
+        <div class="chart"><canvas id="growth-chart"></canvas></div>
+        <p class="muted small-text">Hours since each post went up (first 7 days). Snapshots are taken every hour.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Edit choices vs. views</h2>
+      <div class="cols">
+        <div class="col"><h3>Length vs. views</h3><div class="chart"><canvas id="scatter-chart"></canvas></div></div>
+        <div class="col"><h3>Average views per choice</h3><div class="chart"><canvas id="choice-chart"></canvas></div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Unlinked posts</h2>
+      <p class="muted small-text">Posts the platforms gave us that aren't tied to a video yet.</p>
+      <table id="unlinked-table" class="table"></table>
+    </div>
+  </section>
+
+  <section id="tab-library" class="tab">
+    <div class="toolbar"><h2>Library</h2><input id="lib-filter" type="search" placeholder="Search SFX and overlays…"></div>
+    <div id="lib-count" class="muted"></div>
+    <table id="lib-table" class="table"></table>
+  </section>
+
+  <section id="tab-settings" class="tab">
+    <div id="platform-cards" class="grid three"></div>
+    <div class="cols">
+      <div class="panel col">
+        <h2>Manual numbers</h2>
+        <form id="manual-form" class="form">
+          <label>Platform <select name="platform"><option>tiktok</option><option>instagram</option><option>youtube</option></select></label>
+          <label>Post link <input name="url" required placeholder="https://…"></label>
+          <label>Views <input name="views" inputmode="numeric"></label>
+          <label>Likes <input name="likes" inputmode="numeric"></label>
+          <label>Comments <input name="comments" inputmode="numeric"></label>
+          <label>Shares <input name="shares" inputmode="numeric"></label>
+          <label>Posted on <input name="posted_at" type="date"></label>
+          <button class="primary">Save numbers</button>
+        </form>
+      </div>
+      <div class="panel col">
+        <h2>CSV import</h2>
+        <form id="csv-form" class="form">
+          <label>Platform <select name="platform"><option>tiktok</option><option>instagram</option><option>youtube</option></select></label>
+          <label>CSV file <input name="file" type="file" accept=".csv,text/csv"></label>
+          <div id="csv-mapping" class="form"></div>
+          <button class="primary" disabled>Import</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<dialog id="dialog"><form method="dialog"><div id="dialog-body"></div>
+  <div class="dialog-buttons"><button value="cancel">Cancel</button> <button value="ok" class="primary" id="dialog-ok">OK</button></div></form></dialog>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
