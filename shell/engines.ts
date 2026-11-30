@@ -1,0 +1,185 @@
+import type { ChildProcess } from 'node:child_process';
+import { STABLE_UPTIME_MS, createSupervisor, type ChildLike, type SuperviseLog } from './supervise-policy.ts';
+import type { PortOwner } from './ports.ts';
+
+export type EngineName = 'live' | 'clip';
+export type EngineState = 'off' | 'starting' | 'running' | 'crashed' | 'port_in_use' | 'missing_runtime';
+
+export interface EngineSpec {
+  name: EngineName;
+  port: number;
+  statusUrl: string;
+  spawn(): ChildProcess;
+}
+
+export interface EngineStatus {
+  name: EngineName;
+  state: EngineState;
+  reason?: string;
+}
+
+export interface EngineDeps {
+  /** Who is on the engine's port (see ports.ts; bound to spec.port and spec.statusUrl by the caller). */
+  portOwner: () => Promise<PortOwner>;
+  now: () => number;
+  setTimer: (fn: () => void, ms: number) => unknown;
+  clearTimer: (handle: unknown) => void;
+  log: SuperviseLog;
+  /** Called on every status change (main forwards it to the UI as `engines:status`). */
+  onChange: (status: EngineStatus) => void;
+}
+
+export interface EngineHandle {
+  status(): EngineStatus;
+  stop(): Promise<void>;
+}
+
+/** Consecutive fast exits (child ran under the policy's stable uptime) before the engine counts as crashed. */
+export const MAX_FAST_EXITS = 5;
+/** Graceful stop, then force-kill. The copied policy has its own 5 s; the shell uses the plan's 10 s. */
+export const STOP_FORCE_MS = 10_000;
+const READY_POLL_MS = 1_000;
+
+export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
+  let status: EngineStatus = { name: spec.name, state: 'off' };
+  let giveUp = false;
+  let stopping = false;
+  let fastExits = 0;
+  let startedAt = 0;
+  let cur: ChildProcess | null = null;
+  let readyTimer: unknown = null;
+  let stopResolve: (() => void) | null = null;
+  let stopPromise: Promise<void> | null = null;
+  let stoppedDone = false;
+
+  const set = (state: EngineState, reason?: string): void => {
+    if (status.state === state && status.reason === reason) return;
+    status = reason === undefined ? { name: spec.name, state } : { name: spec.name, state, reason };
+    deps.onChange(status);
+  };
+
+  const clearReady = (): void => {
+    if (readyTimer !== null) deps.clearTimer(readyTimer);
+    readyTimer = null;
+  };
+
+  const pollReady = (): void => {
+    readyTimer = deps.setTimer(() => {
+      readyTimer = null;
+      void deps.portOwner().then((o) => {
+        if (cur && status.state === 'starting' && !stopping) {
+          if (o === 'ours') set('running');
+          else pollReady();
+        }
+      });
+    }, READY_POLL_MS);
+  };
+
+  const finishStop = (): void => {
+    if (stoppedDone) return;
+    stoppedDone = true;
+    if (status.state !== 'port_in_use' && status.state !== 'missing_runtime' && status.state !== 'crashed') set('off');
+    stopResolve?.();
+  };
+
+  const supervisor = createSupervisor({
+    spawn: (): ChildLike => {
+      let child: ChildProcess;
+      try {
+        child = spec.spawn();
+      } catch (err) {
+        giveUp = true;
+        set('missing_runtime', (err as Error).message);
+        // A stub that exits at once, so the supervisor's bookkeeping completes; giveUp stops the retry.
+        const stub = {
+          kill: () => true,
+          once: (_e: 'exit', cb: (code: number | null, signal: NodeJS.Signals | null) => void) => void queueMicrotask(() => cb(null, null)),
+          on: () => stub,
+        };
+        return stub as unknown as ChildLike;
+      }
+      cur = child;
+      startedAt = deps.now();
+      set('starting');
+      pollReady();
+      child.on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') {
+          giveUp = true;
+          clearReady();
+          set('missing_runtime', err.message);
+        }
+      });
+      child.once('exit', (code, signal) => {
+        if (cur === child) cur = null;
+        clearReady();
+        if (stopping) {
+          // Resolve now; the supervisor then clears its pending restart timer.
+          queueMicrotask(() => {
+            supervisor.stop();
+            finishStop();
+          });
+          return;
+        }
+        if (giveUp) return;
+        fastExits = deps.now() - startedAt >= STABLE_UPTIME_MS ? 1 : fastExits + 1;
+        if (fastExits >= MAX_FAST_EXITS) {
+          giveUp = true;
+          set('crashed', `exited ${fastExits} times in a row (code ${code ?? signal})`);
+        } else {
+          set('starting', `restarting after exit (code ${code ?? signal})`);
+        }
+      });
+      return child as unknown as ChildLike;
+    },
+    probe: async () => {
+      if (giveUp || stopping) {
+        // Ends the supervisor without another spawn (it stops after this probe).
+        supervisor.stop();
+        return false;
+      }
+      return (await deps.portOwner()) !== 'free';
+    },
+    now: deps.now,
+    setTimer: deps.setTimer,
+    clearTimer: deps.clearTimer,
+    log: deps.log,
+    onStopped: finishStop,
+  });
+
+  void deps.portOwner().then(
+    (owner) => {
+      if (stopping) return;
+      if (owner === 'other') return set('port_in_use', `port ${spec.port} is used by another program`);
+      if (owner === 'ours') return set('port_in_use', 'old autostart still running');
+      supervisor.start();
+    },
+    (err: Error) => set('port_in_use', `port check failed: ${err.message}`),
+  );
+
+  return {
+    status: () => status,
+    stop(): Promise<void> {
+      if (stopPromise) return stopPromise;
+      stopPromise = new Promise<void>((resolve) => {
+        stopResolve = resolve;
+      });
+      stopping = true;
+      clearReady();
+      const c = cur;
+      if (!c) {
+        // Nothing running: either never started, or waiting for a restart.
+        if (status.state === 'port_in_use' || status.state === 'off') finishStop();
+        else supervisor.stop();
+        return stopPromise;
+      }
+      try {
+        c.send?.({ type: 'stop' });
+      } catch {
+        // No IPC channel: the force-kill below handles it.
+      }
+      const kill = deps.setTimer(() => c.kill(), STOP_FORCE_MS);
+      void stopPromise.then(() => deps.clearTimer(kill));
+      return stopPromise;
+    },
+  };
+}

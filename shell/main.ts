@@ -5,6 +5,7 @@ import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
 import { createUpdater, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
 import type { IdleProbe } from './idle.ts';
+import type { EngineStatus } from './engines.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
@@ -15,7 +16,13 @@ let trayUpdateText = '';
 let quitting = false;
 // Phase 1 has no probes (always idle); later phases add "live", "rendering", ...
 const idleProbes: IdleProbe[] = [];
+// No real engines yet (Task 5 adds live, Task 8 clip); statuses are pushed to the UI on every change.
+const engineStatuses = new Map<string, EngineStatus>();
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
+
+function sendEnginesStatus(): void {
+  if (win && !win.isDestroyed()) win.webContents.send('engines:status', [...engineStatuses.values()]);
+}
 
 function showWindow(): void {
   if (!win) return;
@@ -81,6 +88,7 @@ function createWindow(iconPath: string): BrowserWindow {
       preload: join(import.meta.dirname, 'preload.cjs'),
     },
   });
+  w.webContents.on('did-finish-load', sendEnginesStatus);
   void w.loadFile(join(import.meta.dirname, '..', 'ui', 'index.html'));
   // Closing hides to the tray; only tray Quit really exits.
   w.on('close', (event) => {

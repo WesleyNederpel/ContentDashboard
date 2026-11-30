@@ -1,0 +1,172 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
+import { startEngine, type EngineSpec, type EngineStatus } from '../../shell/engines.ts';
+
+class FakeChild extends EventEmitter {
+  pid = 123;
+  sent: unknown[] = [];
+  killed = 0;
+  hasIpc = true;
+  send(m: unknown): boolean {
+    if (!this.hasIpc) throw new Error('no ipc');
+    this.sent.push(m);
+    return true;
+  }
+  kill(): boolean {
+    this.killed++;
+    return true;
+  }
+}
+
+function setup(initialOwner: 'free' | 'ours' | 'other' = 'free', hasIpc = true) {
+  const owner = { now: initialOwner };
+  const children: FakeChild[] = [];
+  let clock = 0;
+  const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
+  const changes: EngineStatus[] = [];
+  const spec: EngineSpec = {
+    name: 'live',
+    port: 4790,
+    statusUrl: 'http://127.0.0.1:4790/api/status',
+    spawn: () => {
+      const c = new FakeChild();
+      c.hasIpc = hasIpc;
+      children.push(c);
+      return c as unknown as ChildProcess;
+    },
+  };
+  const engine = startEngine(spec, {
+    portOwner: async () => owner.now,
+    now: () => clock,
+    setTimer: (fn, ms) => {
+      const t = { fn, ms, cleared: false };
+      timers.push(t);
+      return t;
+    },
+    clearTimer: (h) => {
+      (h as { cleared: boolean }).cleared = true;
+    },
+    log: { info() {}, warn() {}, error() {} },
+    onChange: (s) => changes.push(s),
+  });
+  const tick = () => new Promise((r) => setImmediate(r));
+  const fire = async (ms: number) => {
+    const t = timers.find((x) => x.ms === ms && !x.cleared);
+    assert.ok(t, `a ${ms} ms timer is pending`);
+    t.cleared = true;
+    t.fn();
+    await tick();
+  };
+  return { engine, owner, children, timers, changes, tick, fire, advance: (ms: number) => (clock += ms) };
+}
+
+test('port owned by something else: port_in_use, spawn never called', async () => {
+  const s = setup('other');
+  await s.tick();
+  assert.equal(s.engine.status().state, 'port_in_use');
+  assert.equal(s.children.length, 0);
+  assert.equal(s.changes.at(-1)?.state, 'port_in_use');
+});
+
+test('port already ours at start: port_in_use, old autostart still running', async () => {
+  const s = setup('ours');
+  await s.tick();
+  const st = s.engine.status();
+  assert.equal(st.state, 'port_in_use');
+  assert.equal(st.reason, 'old autostart still running');
+  assert.equal(s.children.length, 0);
+});
+
+test('free port: spawns and reports starting, then running once our status url answers', async () => {
+  const s = setup('free');
+  await s.tick();
+  assert.equal(s.children.length, 1);
+  assert.equal(s.engine.status().state, 'starting');
+  s.owner.now = 'ours';
+  await s.fire(1_000);
+  assert.equal(s.engine.status().state, 'running');
+  assert.equal(s.changes.at(-1)?.state, 'running');
+});
+
+test('child exits 5x fast: crashed after the limit, no 6th spawn', async () => {
+  const s = setup('free');
+  await s.tick();
+  for (let i = 0; i < 5; i++) {
+    assert.equal(s.children.length, i + 1);
+    s.advance(100);
+    s.children[i]!.emit('exit', 1, null);
+    await s.tick();
+    if (i < 4) await s.fire(5_000 * 2 ** i);
+  }
+  await s.tick();
+  assert.equal(s.engine.status().state, 'crashed');
+  assert.equal(s.children.length, 5);
+});
+
+test('stop() sends {type:stop}, force-kills after 10 s if still alive', async () => {
+  const s = setup('free');
+  await s.tick();
+  const c = s.children[0]!;
+  let resolved = false;
+  const p = s.engine.stop().then(() => (resolved = true));
+  await s.tick();
+  assert.deepEqual(c.sent, [{ type: 'stop' }]);
+  assert.equal(c.killed, 0);
+  assert.equal(resolved, false);
+  await s.fire(10_000);
+  assert.equal(c.killed, 1);
+  c.emit('exit', null, 'SIGTERM');
+  await p;
+  assert.equal(s.engine.status().state, 'off');
+  await s.tick();
+  assert.equal(s.children.length, 1, 'no restart after stop');
+});
+
+test('stop() when the child exits gracefully: resolves without killing', async () => {
+  const s = setup('free');
+  await s.tick();
+  const c = s.children[0]!;
+  const p = s.engine.stop();
+  await s.tick();
+  c.emit('exit', 0, null);
+  await p;
+  assert.equal(c.killed, 0);
+  assert.equal(s.engine.status().state, 'off');
+});
+
+test('stop() on a child without an IPC channel: force kill after 10 s', async () => {
+  const s = setup('free', false);
+  await s.tick();
+  const c = s.children[0]!;
+  const p = s.engine.stop();
+  await s.tick();
+  assert.equal(c.killed, 0);
+  await s.fire(10_000);
+  assert.equal(c.killed, 1);
+  c.emit('exit', null, 'SIGTERM');
+  await p;
+});
+
+test('stop() while waiting for a restart: resolves, never spawns again', async () => {
+  const s = setup('free');
+  await s.tick();
+  s.advance(100);
+  s.children[0]!.emit('exit', 1, null);
+  await s.tick();
+  await s.engine.stop();
+  assert.equal(s.children.length, 1);
+  assert.equal(s.engine.status().state, 'off');
+});
+
+test('missing runtime (spawn error ENOENT): missing_runtime, no restart loop', async () => {
+  const s = setup('free');
+  await s.tick();
+  const err = Object.assign(new Error('spawn python ENOENT'), { code: 'ENOENT' });
+  s.children[0]!.pid = undefined as unknown as number;
+  s.children[0]!.emit('error', err);
+  await s.tick();
+  assert.equal(s.engine.status().state, 'missing_runtime');
+  assert.equal(s.children.length, 1);
+});
