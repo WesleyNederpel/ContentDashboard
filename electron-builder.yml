@@ -1,0 +1,5 @@
+appId: nl.wesleynederpel.streamapp
+productName: WesleyNederpel Stream App
+files:
+  - out/**
+  - package.json

@@ -1,0 +1,23 @@
+{
+  "name": "stream-app",
+  "productName": "WesleyNederpel Stream App",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "out/shell/main.js",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "start": "npm run build && electron .",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "electron": "45.5.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}
