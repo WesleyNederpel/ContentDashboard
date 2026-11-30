@@ -94,7 +94,14 @@ function setupUpdates(settings: HTMLElement): void {
 ${text}` : '';
     notes.hidden = !notes.textContent;
   };
-  void api.version().then((v) => (version.textContent = `Version ${v}`));
+  void api.version().then((v) => {
+    version.textContent = `Version ${v}`;
+    // The version also sits at the bottom of the sidebar, visible on every screen.
+    const footer = document.createElement('p');
+    footer.id = 'app-version';
+    footer.textContent = `v${v}`;
+    sidebar.append(footer);
+  });
   void api.updateStatus().then(render);
   api.onUpdateState(render);
 

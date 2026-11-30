@@ -53,6 +53,8 @@ body { display: flex; }
   color: var(--text);
 }
 
+#app-version { margin: auto 12px 0; font-size: 12px; color: var(--text-muted); }
+
 #content { flex: 1; padding: 32px; overflow: auto; }
 
 .panel h1 { margin: 0; font-size: 22px; font-weight: 600; }
