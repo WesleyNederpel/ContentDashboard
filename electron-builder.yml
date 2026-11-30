@@ -1,5 +1,19 @@
 appId: nl.wesleynederpel.streamapp
 productName: WesleyNederpel Stream App
+directories:
+  output: dist
 files:
   - out/**
+  - engines/**
   - package.json
+win:
+  target: nsis
+  icon: assets/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  artifactName: WesleyNederpel-Stream-App-Setup-${version}.${ext}
+# owner/repo are read from package.json "repository"
+publish:
+  - provider: github
