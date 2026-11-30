@@ -96,3 +96,25 @@ test('check that throws becomes error state', async () => {
   await updater.check();
   assert.equal(states.at(-1), 'error');
 });
+
+test('concurrent installIfIdle calls quit and install only once', async () => {
+  const { au, updater } = setup(async () => {
+    await new Promise((r) => setImmediate(r));
+    return { busy: false };
+  });
+  au.emit('update-downloaded');
+  await Promise.all([updater.installIfIdle(), updater.installIfIdle(), updater.installIfIdle()]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(au.installs, 1);
+});
+
+test('an error after the download keeps waiting', async () => {
+  const { au, states, updater } = setup(async () => ({ busy: true, reason: 'live' }));
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(updater.getState(), 'waiting');
+  au.emit('error', new Error('late failure'));
+  await updater.check();
+  assert.equal(updater.getState(), 'waiting');
+  assert.equal(states.at(-1), 'waiting');
+});

@@ -48,7 +48,7 @@ interface StreamAppApi {
   updateStatus(): Promise<{ state: string; error: string }>;
   checkForUpdates(): Promise<void>;
   restartToUpdate(): Promise<{ installed: boolean; reason: string }>;
-  onUpdateState(cb: (state: string) => void): void;
+  onUpdateState(cb: (s: { state: string; error?: string }) => void): void;
 }
 
 const api = (window as unknown as { streamApp?: StreamAppApi }).streamApp;
@@ -83,12 +83,12 @@ function setupUpdates(settings: HTMLElement): void {
   section.append(heading, version, status, note, checkBtn, restartBtn);
   settings.append(section);
 
-  const render = (state: string): void => {
-    status.textContent = STATE_TEXT[state] ?? state;
+  const render = ({ state, error }: { state: string; error?: string }): void => {
+    status.textContent = state === 'error' && error ? `The update check failed: ${error}` : (STATE_TEXT[state] ?? state);
     restartBtn.hidden = state !== 'ready' && state !== 'waiting';
   };
   void api.version().then((v) => (version.textContent = `Version ${v}`));
-  void api.updateStatus().then((s) => render(s.state));
+  void api.updateStatus().then(render);
   api.onUpdateState(render);
 
   checkBtn.addEventListener('click', () => {

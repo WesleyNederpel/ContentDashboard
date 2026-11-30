@@ -1,15 +1,17 @@
-import { app, BrowserWindow, ipcMain, type Tray } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import electronUpdater from 'electron-updater';
 import { join } from 'node:path';
 import { acquireSingleInstance } from './single-instance.ts';
-import { createTray } from './tray.ts';
-import { createUpdater, type AutoUpdaterLike, type Updater } from './updater.ts';
+import { createTray, type TrayHandle } from './tray.ts';
+import { createUpdater, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
 import type { IdleProbe } from './idle.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
 // Module-level so the Tray is not garbage-collected.
-let tray: Tray | null = null;
+let tray: TrayHandle | null = null;
+// Latest update line for the tray; applied when the tray is created later.
+let trayUpdateText = '';
 let quitting = false;
 // Phase 1 has no probes (always idle); later phases add "live", "rendering", ...
 const idleProbes: IdleProbe[] = [];
@@ -23,15 +25,20 @@ function showWindow(): void {
 }
 
 function setupUpdates(): Updater {
-  const notify = (state: string): void => {
-    if (win && !win.isDestroyed()) win.webContents.send('update:state', state);
+  let updater: Updater | null = null;
+  const notify = (state: UpdateState): void => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('update:state', { state, error: state === 'error' ? updater?.lastError() : undefined });
+    }
+    trayUpdateText = state === 'waiting' ? 'Update ready, installs after the stream' : '';
+    tray?.setUpdateStatus(trayUpdateText);
   };
   const setTimer = (fn: () => void, ms: number): (() => void) => {
     const id = setInterval(fn, ms);
     return () => clearInterval(id);
   };
   // electron-updater only works in a packaged app; in dev check() just reports 'none'.
-  const updater: Updater = app.isPackaged
+  updater = app.isPackaged
     ? createUpdater({
         autoUpdater: electronUpdater.autoUpdater as unknown as AutoUpdaterLike,
         probes: idleProbes,
@@ -52,9 +59,10 @@ function setupUpdates(): Updater {
     const installed = await updater.installIfIdle();
     return { installed, reason: updater.lastBusyReason() };
   });
-  void updater.check();
-  if (app.isPackaged) setInterval(() => void updater.check(), CHECK_EVERY_MS);
-  return updater;
+  const u = updater;
+  void u.check();
+  if (app.isPackaged) setInterval(() => void u.check(), CHECK_EVERY_MS);
+  return u;
 }
 
 function createWindow(iconPath: string): BrowserWindow {
@@ -99,6 +107,7 @@ if (!acquireSingleInstance(app, showWindow)) {
         app.quit();
       },
     });
+    tray.setUpdateStatus(trayUpdateText);
     if (!startHidden) win.once('ready-to-show', showWindow);
   });
   // Stay alive in the tray when every window is hidden/closed.

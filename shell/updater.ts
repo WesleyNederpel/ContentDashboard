@@ -41,6 +41,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
 
   let state: UpdateState = 'none';
   let downloaded = false;
+  let installing = false;
   let busyReason = '';
   let errorText = '';
   let cancelPoll: (() => void) | null = null;
@@ -55,14 +56,17 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   };
 
   async function installIfIdle(): Promise<boolean> {
-    if (!downloaded) return false;
+    if (!downloaded || installing) return false;
     const r = await canInstallNow(probes);
+    // Another caller may have started the install while we were awaiting the probes.
+    if (installing) return false;
     if (!r.ok) {
       busyReason = r.reason ?? 'unknown';
       if (state !== 'waiting') set('waiting');
       cancelPoll ??= deps.setTimer(() => void installIfIdle(), POLL_MS);
       return false;
     }
+    installing = true;
     busyReason = '';
     stopPoll();
     set('ready');
@@ -80,7 +84,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   });
   autoUpdater.on('error', (e: unknown) => {
     errorText = shortMessage(e);
-    set('error');
+    // After the download the update is still there: keep waiting/ready.
+    if (!downloaded) set('error');
   });
 
   return {
