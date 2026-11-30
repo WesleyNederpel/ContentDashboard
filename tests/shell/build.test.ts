@@ -17,6 +17,13 @@ test('build produces the shell and the UI without .ts imports', () => {
   assert.ok(existsSync(join(root, 'out', 'ui', 'main.js')), 'out/ui/main.js exists');
   assert.ok(existsSync(join(root, 'out', 'ui', 'style.css')), 'out/ui/style.css exists');
 
+  const live = join(root, 'out', 'engines', 'live');
+  assert.ok(existsSync(join(live, 'main.mjs')), 'out/engines/live/main.mjs exists');
+  assert.ok(existsSync(join(live, 'web', 'panel', 'index.html')), 'live web panel is built');
+  assert.ok(existsSync(join(live, 'web', 'fonts')), 'live web fonts are built');
+  const liveCode = readFileSync(join(live, 'main.mjs'), 'utf8');
+  assert.doesNotMatch(liveCode, /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'][^"']*\.ts["']/, 'no .ts imports in the live bundle');
+
   const code = readFileSync(main, 'utf8');
   assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'][^"']*\.ts["']/, 'no .ts imports');
 });

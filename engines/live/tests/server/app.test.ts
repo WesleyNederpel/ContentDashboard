@@ -44,8 +44,8 @@ async function setup(
   writeFileSync(join(webRoot, 'chat', 'index.html'), '<!doctype html><title>Chat</title>');
   mkdirSync(join(webRoot, 'panel'));
   // the real page, so the test sees the asset paths it references; the build puts the assets next to it
-  copyFileSync(join(process.cwd(), 'web', 'panel', 'index.html'), join(webRoot, 'panel', 'index.html'));
-  copyFileSync(join(process.cwd(), 'web', 'panel', 'panel.css'), join(webRoot, 'panel', 'panel.css'));
+  copyFileSync(join(import.meta.dirname, '..', '..', 'web', 'panel', 'index.html'), join(webRoot, 'panel', 'index.html'));
+  copyFileSync(join(import.meta.dirname, '..', '..', 'web', 'panel', 'panel.css'), join(webRoot, 'panel', 'panel.css'));
   writeFileSync(join(webRoot, 'panel', 'main.js'), 'export {};');
   writeFileSync(join(dir, 'secret.txt'), 'buiten webRoot');
   const dbPath = join(dir, 'credits.db');

@@ -12,5 +12,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["shell", "ui", "tests", "scripts"]
+  "include": ["shell", "ui", "tests", "scripts", "engines/live"]
 }

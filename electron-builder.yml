@@ -6,6 +6,9 @@ files:
   - out/**
   - engines/**
   - package.json
+asarUnpack:
+  # The live engine runs in a child Node process, which cannot read inside app.asar.
+  - out/engines/**
 win:
   target: nsis
   icon: assets/icon.ico

@@ -1,10 +1,14 @@
 import { cpSync, copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, 'dist', 'web');
+// Optional first argument: output directory (the app build puts the web files in out/engines/live/web).
+const out = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dist', 'web');
+// Found from here or from a parent node_modules (the app repo has one at its root).
+const fontFiles = join(dirname(createRequire(import.meta.url).resolve('@fontsource/inter/package.json')), 'files');
 const overlayOut = join(out, 'overlay');
 const chatOut = join(out, 'chat');
 const panelOut = join(out, 'panel');
@@ -53,6 +57,6 @@ cpSync(join(root, 'web', 'chat', 'icons'), join(chatOut, 'icons'), { recursive: 
 for (const f of ['index.html', 'overlay.css']) copyFileSync(join(root, 'web', 'overlay', f), join(overlayOut, f));
 for (const w of [400, 500, 600]) {
   const name = `inter-latin-${w}-normal.woff2`;
-  copyFileSync(join(root, 'node_modules', '@fontsource', 'inter', 'files', name), join(fontsOut, name));
+  copyFileSync(join(fontFiles, name), join(fontsOut, name));
 }
 console.log(`Built overlay, chat and panel to ${out}`);

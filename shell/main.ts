@@ -5,7 +5,9 @@ import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
 import { createUpdater, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
 import type { IdleProbe } from './idle.ts';
-import type { EngineStatus } from './engines.ts';
+import { startEngine, type EngineHandle, type EngineStatus } from './engines.ts';
+import { liveEngineSpec } from './live-engine.ts';
+import { portOwner } from './ports.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
@@ -16,12 +18,35 @@ let trayUpdateText = '';
 let quitting = false;
 // Phase 1 has no probes (always idle); later phases add "live", "rendering", ...
 const idleProbes: IdleProbe[] = [];
-// No real engines yet (Task 5 adds live, Task 8 clip); statuses are pushed to the UI on every change.
+// Engines (live now, clip in Task 8); statuses are pushed to the UI on every change.
+const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 function sendEnginesStatus(): void {
   if (win && !win.isDestroyed()) win.webContents.send('engines:status', [...engineStatuses.values()]);
+}
+
+function startEngines(): void {
+  const spec = liveEngineSpec({ isPackaged: app.isPackaged, appPath: app.getAppPath(), execPath: process.execPath });
+  const log = {
+    info: (msg: string, meta?: Record<string, unknown>) => console.log(`[engine:${spec.name}] ${msg}`, meta ?? ''),
+    warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[engine:${spec.name}] ${msg}`, meta ?? ''),
+    error: (msg: string, meta?: Record<string, unknown>) => console.error(`[engine:${spec.name}] ${msg}`, meta ?? ''),
+  };
+  engines.push(
+    startEngine(spec, {
+      portOwner: () => portOwner(spec.port, spec.statusUrl),
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      log,
+      onChange: (status) => {
+        engineStatuses.set(status.name, status);
+        sendEnginesStatus();
+      },
+    }),
+  );
 }
 
 function showWindow(): void {
@@ -107,6 +132,7 @@ if (!acquireSingleInstance(app, showWindow)) {
     const iconPath = join(import.meta.dirname, '..', 'assets', 'icon.ico');
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
     win = createWindow(iconPath);
+    startEngines();
     const updater = setupUpdates();
     tray = createTray(iconPath, {
       open: showWindow,
@@ -121,7 +147,18 @@ if (!acquireSingleInstance(app, showWindow)) {
   });
   // Stay alive in the tray when every window is hidden/closed.
   app.on('window-all-closed', () => {});
-  app.on('before-quit', () => {
+  // Quit waits for the engines to stop (graceful, force-killed after 10 s), then really exits.
+  let stopRequested = false;
+  let enginesStopped = false;
+  app.on('before-quit', (event) => {
     quitting = true;
+    if (enginesStopped || engines.length === 0) return;
+    event.preventDefault();
+    if (stopRequested) return; // already stopping: ignore repeated quit requests
+    stopRequested = true;
+    void Promise.allSettled(engines.map((e) => e.stop())).then(() => {
+      enginesStopped = true;
+      app.quit();
+    });
   });
 }

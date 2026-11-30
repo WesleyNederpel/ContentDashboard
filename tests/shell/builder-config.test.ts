@@ -29,3 +29,8 @@ test('releases publish to GitHub with the owner taken from package.json', () => 
   assert.deepEqual(config.publish, [{ provider: 'github', releaseType: 'release' }]);
   assert.equal(pkg.repository.url, 'https://github.com/WesleyNederpel/ContentDashboard.git');
 });
+
+test('the live engine bundle and web files are unpacked from the asar so a child Node can read them', () => {
+  assert.ok(config.asarUnpack.includes('out/engines/**'));
+  assert.ok(!('electronFuses' in config) || config.electronFuses.runAsNode !== false, 'RunAsNode fuse stays enabled');
+});

@@ -1,4 +1,5 @@
 import { loadConfig } from './config.ts';
+import { isStopMessage } from './ipc.ts';
 import { rm } from 'node:fs/promises';
 import { Store } from './db/store.ts';
 import { Ingest } from './domain/ingest.ts';
@@ -138,7 +139,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 // Under the supervisor (IPC channel) Windows cannot deliver SIGTERM gracefully: it sends a message instead.
 if (process.send) {
   process.on('message', (m) => {
-    if (typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'shutdown') shutdown('supervisor shutdown');
+    if (isStopMessage(m)) shutdown('stop message');
   });
 }
 

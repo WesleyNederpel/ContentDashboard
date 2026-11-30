@@ -38,7 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     dbPath: join(dataDir, 'credits.db'),
     logDir: join(dataDir, 'logs'),
     secretsPath: join(dataDir, 'secrets.bin'),
-    webRoot: join(repoRoot, 'dist', 'web'),
+    webRoot: env.STREAM_CREDITS_WEB_ROOT || join(repoRoot, 'dist', 'web'),
     ownLogin: 'wesleynederpel',
     eventsubUrl: env.TWITCH_EVENTSUB_URL || 'wss://eventsub.wss.twitch.tv/ws',
     helixUrl: env.TWITCH_HELIX_URL || 'https://api.twitch.tv/helix',
