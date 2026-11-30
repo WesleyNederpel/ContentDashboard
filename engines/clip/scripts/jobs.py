@@ -13,7 +13,9 @@ import threading
 import time
 from pathlib import Path
 
-from common import CLIP_NOTES, CODE, INBOX, ROOT, console_python, resolve, temp_dir
+from common import CLIP_NOTES, CODE, INBOX, ROOT, child_env, console_python, resolve, temp_dir
+
+IS_WINDOWS = os.name == "nt"
 
 PLAN_NAME = re.compile(r"^[\w.\- ]+\.json$")
 
@@ -125,18 +127,48 @@ class JobQueue:
                 self.cond.notify_all()
 
     def abort(self):
-        """Stop for good (the engine shuts down): kill the running job and fail every queued one."""
+        """Stop for good (the engine shuts down): kill the running job's whole process tree (render.py runs
+        ffmpeg) and fail every queued one. A job whose process is not stored yet sees the flag in _run."""
         with self.cond:
             self.aborted = True
             proc = self.proc
-        if proc is not None and proc.poll() is None:
+        if proc is not None:
+            self._kill(proc)
+
+    @staticmethod
+    def _kill(proc):
+        """taskkill /T /F on Windows (the python wrapper and its ffmpeg), proc.kill() elsewhere or when that fails."""
+        if proc.poll() is not None:
+            return
+        if IS_WINDOWS:
+            try:
+                done = subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], check=False,
+                                      capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if done.returncode == 0:
+                    return
+            except OSError:
+                pass
+        try:
             proc.kill()
+        except OSError:
+            pass
+
+    def join(self, timeout=5):
+        """Wait until no job is queued or running (after abort(): until every on_end has run). False on timeout."""
+        end = time.time() + timeout
+        with self.cond:
+            while any(j["state"] in ("queued", "running") for j in self.jobs.values()):
+                left = end - time.time()
+                if left <= 0:
+                    return False
+                self.cond.wait(min(left, 0.2))
+        return True
 
     def _run(self, job_id, args):
         if self.aborted:
             self._add(job_id, "aborted: the engine is stopping")
             return -1
-        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+        env = child_env(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONUNBUFFERED="1")
         try:
             proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -145,6 +177,16 @@ class JobQueue:
             return -1
         with self.cond:
             self.proc = proc
+            aborted = self.aborted
+        try:
+            if aborted:   # abort() ran between Popen and the line above: it saw no process
+                self._kill(proc)
+            return self._pump(job_id, proc)
+        finally:
+            with self.cond:
+                self.proc = None
+
+    def _pump(self, job_id, proc):
         decoder, buf = codecs.getincrementaldecoder("utf-8")("replace"), ""
         while True:
             chunk = proc.stdout.read1(4096)

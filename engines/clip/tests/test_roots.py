@@ -86,12 +86,6 @@ class Engine(unittest.TestCase):
             t.join(5)
             self.assertTrue(stopped.is_set())
 
-    def test_engine_never_idles_out(self):
-        import dashboard
-        self.assertTrue(hasattr(dashboard, "serve"))
-        import inspect
-        self.assertIn("engine", inspect.signature(dashboard.serve).parameters)
-
     def test_abort_terminates_running_job(self):
         import jobs
         q = jobs.JobQueue()

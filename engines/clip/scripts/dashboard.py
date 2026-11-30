@@ -29,6 +29,9 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+if "--engine" in sys.argv:   # the engine's own imports write no __pycache__ into the (read-only) code folder
+    sys.dont_write_bytecode = True
+
 import credentials
 import dashdata
 import fetch
@@ -2255,14 +2258,18 @@ def watch_idle(httpd):
 
 def watch_stdin(httpd, stream=None):
     """--engine: stop the server when stdin reaches EOF (the shell that started it closed the pipe or exited).
-    Returns the thread; `stream` is injectable for tests."""
+    Returns the thread, or None when there is no stdin (pythonw): then nothing watches it. `stream` is
+    injectable for tests."""
     stream = sys.stdin if stream is None else stream
+    if stream is None:
+        print("engine: no stdin, so it will not stop when the shell exits (stop it with a signal)", file=sys.stderr)
+        return None
 
     def run():
         try:
             while stream.readline():   # the shell may write lines; only EOF (or a broken pipe) stops us
                 pass
-        except (OSError, ValueError):
+        except Exception:   # a broken pipe, a closed file or a decode error all mean: the shell is gone
             pass
         httpd.shutdown()
     t = threading.Thread(target=run, daemon=True)
@@ -2270,10 +2277,62 @@ def watch_stdin(httpd, stream=None):
     return t
 
 
+STOP_JOIN = 5         # s: the engine waits this long for the aborted job's on_end (marks its preview failed)
+DISCORD_STOP = 3      # s: and this long for the Discord bot to close
+
+
+def reconcile_rendering(app):
+    """Startup: no job of this process exists yet, so every stream clip or inbox entry still `rendering` was cut off
+    by a stop or crash. It becomes what a failed preview gets (_record_preview with exit code -1: `preview failed:
+    <why>`, A/B variants in failed_variants), so Review shows Retry. Skipped while a job is queued or running.
+    Returns how many were reset."""
+    if app.jobs.busy():
+        return 0
+    why = "interrupted: the engine stopped while this preview was rendering"
+
+    def fail(item):
+        for variant in _as_list(item.get("pending")) or [None]:
+            meta = {"variant": variant, "pair": item.get("pair_round")} if variant in VARIANTS else {}
+            _record_preview({"meta": meta, "code": -1, "lines": [why]}, item, None)
+        if item.get("state") == "rendering":   # a pending list that did not settle it
+            item["state"] = f"preview failed: {why}"
+
+    count = 0
+    with app.state_lock:
+        for state in streams.all_streams(app.streams_dir):
+            hit = [c for c in (state.get("clips") or {}).values()
+                   if isinstance(c, dict) and c.get("state") == "rendering"]
+            for clip in hit:
+                fail(clip)
+            if hit:
+                streams.save(state, app.streams_dir)
+                _note_quietly(state, app.notes_dir)
+                count += len(hit)
+        for name, entry in inboxreview.load(app.review_dir).items():
+            if entry.get("state") == "rendering":
+                fail(entry)
+                inboxreview.put(name, entry, app.review_dir)
+                count += 1
+    return count
+
+
+def stop_engine(app):
+    """The engine stops: kill the running job's tree, wait briefly for its on_end (the preview becomes failed),
+    close the Discord bot (bounded)."""
+    app.jobs.abort()
+    app.jobs.join(STOP_JOIN)
+    bot = getattr(app, "discord", None)
+    if bot is not None and hasattr(bot, "stop"):
+        t = threading.Thread(target=bot.stop, daemon=True)
+        t.start()
+        t.join(DISCORD_STOP)
+
+
 def serve(port=PORT, on_ready=None, engine=False, stdin=None):
     """engine: no idle exit; stops when stdin closes (watch_stdin) or on SIGINT/SIGTERM/Ctrl+Break, and then
-    kills the job that is running."""
+    kills the job that is running (stop_engine)."""
     app = App(jobs=jobs.JobQueue(), port=port)
+    reconcile_rendering(app)   # every mode: a render cut off by the last stop must not stay `rendering`
     try:   # late: discord.py is optional; without it Settings -> Discord says "not installed"
         import discordbot
         app.discord = discordbot.Bot(app)
@@ -2297,7 +2356,7 @@ def serve(port=PORT, on_ready=None, engine=False, stdin=None):
         httpd.serve_forever()
     finally:
         if engine:
-            app.jobs.abort()
+            stop_engine(app)
         httpd.server_close()
 
 

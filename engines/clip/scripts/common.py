@@ -123,6 +123,12 @@ def console_python(exe=None):
     return str(c if c.exists() else exe)
 
 
+def child_env(**extra):
+    """The environment of a Python child process: ours, plus no bytecode (a child never writes __pycache__ into
+    the code folder, which the app ships read-only), plus `extra`."""
+    return {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **extra}
+
+
 def run(cmd, capture=False, cwd=None):
     """Run a command; on failure print the tail of stderr and exit.
 
