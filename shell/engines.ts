@@ -85,9 +85,11 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
   };
 
   const finishStop = (): void => {
-    if (stoppedDone) return;
-    stoppedDone = true;
-    if (status.state !== 'port_in_use' && status.state !== 'missing_runtime' && status.state !== 'crashed') set('off');
+    if (!stoppedDone) {
+      stoppedDone = true;
+      if (status.state !== 'port_in_use' && status.state !== 'missing_runtime' && status.state !== 'crashed') set('off');
+    }
+    // Also resolves a stop() that comes after the supervisor already ended (crashed, missing runtime).
     stopResolve?.();
   };
 
@@ -202,9 +204,13 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
       retryTimer = null;
       const c = cur;
       if (!c) {
-        // Nothing running: either never started, or waiting for a restart.
-        if (status.state === 'port_in_use' || status.state === 'off' || !started) finishStop();
-        else supervisor.stop();
+        // Nothing running: never started, already ended, or waiting for a restart.
+        if (!started || stoppedDone) finishStop();
+        else {
+          // port_in_use during the restart loop is transient: once stopped, the engine is off.
+          if (status.state === 'port_in_use') set('off');
+          supervisor.stop(); // clears the restart timer, then calls finishStop
+        }
         return stopPromise;
       }
       try {

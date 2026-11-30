@@ -249,3 +249,37 @@ test('missing runtime (spawn error ENOENT): missing_runtime, no restart loop', a
   assert.equal(s.engine.status().state, 'missing_runtime');
   assert.equal(s.children.length, 1);
 });
+
+const settles = (p: Promise<void>) =>
+  Promise.race([p.then(() => 'resolved'), new Promise((r) => setTimeout(() => r('hung'), 200))]);
+
+test('stop() while port_in_use after a restart: resolves, off, no restart timer left', async () => {
+  const s = setup('free');
+  await s.tick();
+  s.advance(100);
+  s.children[0]!.emit('exit', 1, null);
+  await s.tick();
+  s.owner.now = 'other';
+  await s.fire(5_000);
+  assert.equal(s.engine.status().state, 'port_in_use');
+  assert.equal(await settles(s.engine.stop()), 'resolved');
+  assert.equal(s.engine.status().state, 'off');
+  assert.equal(s.timers.filter((t) => !t.cleared).length, 0);
+  assert.equal(s.children.length, 1);
+});
+
+test('stop() after crashed and the supervisor has ended: still resolves, keeps crashed', async () => {
+  const s = setup('free');
+  await s.tick();
+  for (let i = 0; i < 5; i++) {
+    s.advance(100);
+    s.children[i]!.emit('exit', 1, null);
+    await s.tick();
+    if (i < 4) await s.fire(5_000 * 2 ** i);
+  }
+  // Let the supervisor's last restart timer run: its probe sees giveUp and ends the supervisor.
+  await s.fire(s.timers.filter((t) => !t.cleared).at(-1)!.ms);
+  await s.tick();
+  assert.equal(await settles(s.engine.stop()), 'resolved');
+  assert.equal(s.engine.status().state, 'crashed');
+});
