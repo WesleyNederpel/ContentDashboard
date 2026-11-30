@@ -24,7 +24,7 @@ let quitting = false;
 // Engines (live and clip); statuses are pushed to the UI on every change.
 const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
-// The clip probe asks only while the clip engine is ours and running.
+// The clip probe asks only while the clip engine is ours and running; it is idle when the clip port is taken by our own leftover engine (port_in_use/takenByUs): accepted, rare.
 const idleProbes: IdleProbe[] = [liveProbe(), clipProbe(() => engineStatuses.get('clip')?.state === 'running')];
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 

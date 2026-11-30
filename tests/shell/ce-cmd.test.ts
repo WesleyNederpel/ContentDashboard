@@ -165,3 +165,26 @@ test('ce with only a plain python that is not 3.12 refuses with a clear line', {
     l.cleanup();
   }
 });
+
+test('ce passes = , ; and quoted arguments through untouched, and works with no extra arguments', { skip }, () => {
+  const l = layout(JSON.stringify({ clipData: 'D:\C' }));
+  try {
+    const r = l.run(['show.py', '--x=1', 'a,b;c', 'r s']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.deepEqual(lastJson(r.stdout).argv, ['--x=1', 'a,b;c', 'r s']);
+    const none = l.run(['show.py']);
+    assert.equal(none.status, 0, none.stderr + none.stdout);
+    assert.deepEqual(lastJson(none.stdout).argv, []);
+    copyFileSync(join(l.dir, 'engines', 'clip', 'scripts', 'show.py'), join(l.dir, 'engines', 'clip', 'scripts', 'my show.py'));
+    const q = l.run(['my show.py', '--x=1', 'a,b;c', 'r s']);
+    assert.deepEqual(lastJson(q.stdout).argv, ['--x=1', 'a,b;c', 'r s']);
+    assert.deepEqual(lastJson(l.run(['my show.py']).stdout).argv, []);
+  } finally {
+    l.cleanup();
+  }
+});
+
+test('ce restores the code page from a chcp line with a trailing dot (German)', () => {
+  const src = readFileSync(join(root, 'tools', 'ce.cmd'), 'utf8');
+  assert.match(src, /for \/f "tokens=2 delims=:\." %%P in \('chcp'\)/);
+});

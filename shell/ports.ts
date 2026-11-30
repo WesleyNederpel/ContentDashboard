@@ -1,4 +1,5 @@
 import { connect as netConnect } from 'node:net';
+import { realpathSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 
 export type PortOwner = 'free' | 'ours' | 'other';
@@ -50,7 +51,15 @@ export async function portOwner(port: number, statusUrl: string, deps: PortDeps 
   return (await deps.fetchOk(statusUrl)) ? 'ours' : 'other';
 }
 
-const samePath = (a: string, b: string): boolean => resolvePath(a).toLowerCase() === resolvePath(b).toLowerCase();
+// Python reports Path.resolve() (long names, junctions followed): compare real paths, plain resolve when the path does not exist.
+const realPath = (p: string): string => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return resolvePath(p);
+  }
+};
+const samePath = (a: string, b: string): boolean => realPath(a).toLowerCase() === realPath(b).toLowerCase();
 
 /**
  * Like portOwner, but 'ours' needs the engine's identity: the url (the clip engine's /api/engine) must answer

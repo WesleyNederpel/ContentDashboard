@@ -100,3 +100,25 @@ test('engine identity with the real fetch: a plain http server answering 404 is 
     }
   }
 });
+
+const deps = (body: unknown) => ({ connect: async () => true, fetchOk: async () => false, fetchJson: async () => body });
+test('engineOwner compares real paths: a junction to the code dir is the same dir; a missing path falls back to a plain compare', async () => {
+  const { mkdtempSync, mkdirSync, symlinkSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'own-'));
+  try {
+    const real = join(dir, 'real', 'engines', 'clip');
+    mkdirSync(real, { recursive: true });
+    const link = join(dir, 'link');
+    symlinkSync(join(dir, 'real'), link, 'junction');
+    const viaLink = join(link, 'engines', 'clip');
+    assert.equal(await engineOwner(8765, ENGINE_URL, viaLink, deps({ engine: true, code: real })), 'ours');
+    assert.equal(await engineOwner(8765, ENGINE_URL, real, deps({ engine: true, code: viaLink })), 'ours');
+    const gone = join(dir, 'nope', 'clip');
+    assert.equal(await engineOwner(8765, ENGINE_URL, gone, deps({ engine: true, code: gone.toUpperCase() })), 'ours');
+    assert.equal(await engineOwner(8765, ENGINE_URL, gone, deps({ engine: true, code: real })), 'other');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

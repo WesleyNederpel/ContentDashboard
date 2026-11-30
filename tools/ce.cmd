@@ -19,7 +19,7 @@ set "CE_SETTINGS=%APPDATA%\WesleyNederpel Stream App\settings.json"
 set "CE_DATA="
 rem The settings file is UTF-8 and the path may hold non-ASCII characters: read it as UTF-8, hand it to cmd as UTF-8 (code page 65001).
 set "CE_CP="
-for /f "tokens=2 delims=:" %%P in ('chcp') do for /f %%N in ("%%P") do set "CE_CP=%%N"
+for /f "tokens=2 delims=:." %%P in ('chcp') do for /f %%N in ("%%P") do set "CE_CP=%%N"
 chcp 65001 >nul
 for /f "usebackq delims=" %%D in (`powershell -NoProfile -NonInteractive -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; try { (ConvertFrom-Json -InputObject (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:CE_SETTINGS)).clipData } catch { }"`) do set "CE_DATA=%%D"
 if defined CE_CP chcp %CE_CP% >nul
@@ -38,14 +38,10 @@ if not defined CE_PY (
   echo ce: Python 3.12 is needed but was not found ^(py -3.12 or a python that is 3.12^). Install it: winget install Python.Python.3.12 1>&2
   exit /b 2
 )
-rem Everything after the script name, untouched (quotes included): shift it off, then collect the rest as typed.
-set "CE_ARGS="
-shift
-:collect
-if [%1]==[] goto run
-set "CE_ARGS=%CE_ARGS% %1"
-shift
-goto collect
-:run
-%CE_PY% -B "%CE_CODE%\scripts\%CE_SCRIPT%"%CE_ARGS%
+rem Everything after the script name goes to Python exactly as typed (= , ; and quotes intact): take %* once and cut the first token off it.
+rem Known limit: an argument that holds a quoted & (or other cmd operator) is still seen by cmd itself.
+set "CE_ALL=%*"
+call set "CE_REST=%%CE_ALL:*%~1=%%"
+if "%~1"==%1 if defined CE_REST set "CE_REST=%CE_REST:~1%"
+%CE_PY% -B "%CE_CODE%\scripts\%CE_SCRIPT%"%CE_REST%
 exit /b %ERRORLEVEL%
