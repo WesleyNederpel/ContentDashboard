@@ -15,7 +15,15 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - name: Tag must match package.json version
+        shell: bash
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$pkg" != "$tag" ]; then echo "Tag $GITHUB_REF_NAME does not match package.json version $pkg"; exit 1; fi
       - run: npm run build
+      - run: npm test
+      - run: npm run typecheck
       - run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

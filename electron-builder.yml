@@ -13,6 +13,8 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: false
+  # Hardcoded and dashed: must change together with productName. Spaces would make the
+  # file name differ from the (dashed) url in latest.yml and break auto-update downloads.
   artifactName: WesleyNederpel-Stream-App-Setup-${version}.${ext}
 # owner/repo are read from package.json "repository"
 publish:

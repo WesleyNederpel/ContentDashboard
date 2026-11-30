@@ -28,7 +28,7 @@ test('builds are unsigned by design', () => {
 
 test('releases publish to GitHub with the owner taken from package.json', () => {
   assert.deepEqual(config.publish, [{ provider: 'github' }]);
-  assert.match(pkg.repository.url, /github\.com\/.+\/stream-app\.git$/);
+  assert.equal(pkg.repository.url, 'https://github.com/WesleyNederpel/ContentDashboard.git');
 });
 
 test('package version is 0.1.0', () => {

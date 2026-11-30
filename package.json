@@ -5,7 +5,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/OWNER_PLACEHOLDER/stream-app.git"
+    "url": "https://github.com/WesleyNederpel/ContentDashboard.git"
   },
   "type": "module",
   "main": "out/shell/main.js",

@@ -8,4 +8,4 @@ Windows desktop shell (Electron) that will host the stream credits/chat engine a
 
 `npm install` downloads the Electron binary through the `postinstall` script (`install-electron`). Auto-start at login is only registered in the packaged app.
 
-Releases: replace `OWNER_PLACEHOLDER` in the `repository` URL of `package.json` with the GitHub username before the first release (electron-builder reads owner/repo from there). Push a tag `v*` and `.github/workflows/release.yml` publishes the unsigned NSIS installer, its `.blockmap` and `latest.yml` to a GitHub Release.
+Releases: electron-builder reads owner/repo from the `repository` URL in `package.json` (WesleyNederpel/ContentDashboard). Push a tag `v<version>` matching the package version and `.github/workflows/release.yml` publishes the unsigned NSIS installer, its `.blockmap` and `latest.yml` to a GitHub Release.
