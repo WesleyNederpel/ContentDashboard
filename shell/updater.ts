@@ -17,6 +17,8 @@ export interface UpdaterDeps {
   /** Repeating timer; returns a function that cancels it. */
   setTimer: (fn: () => void, ms: number) => () => void;
   notify: (state: UpdateState) => void;
+  /** Runs (and is awaited) just before quitAndInstall, e.g. to stop the engines so the installer finds no running child. Failures are ignored. */
+  beforeInstall?: () => Promise<void>;
 }
 
 export interface Updater {
@@ -89,6 +91,11 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     busyReason = '';
     stopPoll();
     set('ready');
+    try {
+      await deps.beforeInstall?.();
+    } catch {
+      // Install anyway: a stuck engine must not block the update.
+    }
     try {
       autoUpdater.quitAndInstall(true, true);
     } catch (e) {

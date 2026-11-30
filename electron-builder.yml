@@ -4,7 +4,6 @@ directories:
   output: dist
 files:
   - out/**
-  - engines/**
   - package.json
 asarUnpack:
   # The live engine runs in a child Node process, which cannot read inside app.asar.

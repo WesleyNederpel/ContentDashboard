@@ -34,3 +34,9 @@ test('the live engine bundle and web files are unpacked from the asar so a child
   assert.ok(config.asarUnpack.includes('out/engines/**'));
   assert.ok(!('electronFuses' in config) || config.electronFuses.runAsNode !== false, 'RunAsNode fuse stays enabled');
 });
+
+test('only the build output is packaged, and ws is bundled so it is a dev dependency', () => {
+  assert.deepEqual(config.files, ['out/**', 'package.json']);
+  assert.ok(!('ws' in pkg.dependencies), 'ws is bundled into main.mjs');
+  assert.ok('ws' in pkg.devDependencies);
+});

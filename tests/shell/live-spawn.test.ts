@@ -47,4 +47,5 @@ test('spawn forks the bundle with the app runtime as plain Node and an IPC chann
   assert.equal(env.STREAM_CREDITS_WEB_ROOT, p.webRoot);
   assert.ok(Array.isArray(c.opts.stdio) && c.opts.stdio.includes('ipc'), 'stdio has an ipc channel');
   assert.equal(c.opts.windowsHide, true);
+  assert.deepEqual(c.opts.execArgv, [], 'a dev --inspect must not leak into the engine');
 });

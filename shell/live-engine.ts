@@ -33,6 +33,7 @@ export function liveEngineSpec(app: AppPaths, fork: Fork = nodeFork): EngineSpec
     spawn(): ChildProcess {
       return fork(script, [], {
         execPath: app.execPath,
+        execArgv: [], // no dev --inspect in the child
         env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', STREAM_CREDITS_WEB_ROOT: webRoot },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
         windowsHide: true,

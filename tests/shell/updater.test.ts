@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { createUpdater, type UpdateState } from '../../shell/updater.ts';
 import type { IdleProbe } from '../../shell/idle.ts';
 
-function setup(probe: IdleProbe) {
+function setup(probe: IdleProbe, beforeInstall?: () => Promise<void>) {
   const au = Object.assign(new EventEmitter(), {
     autoDownload: false,
     autoInstallOnAppQuit: true,
@@ -32,6 +32,7 @@ function setup(probe: IdleProbe) {
       };
     },
     notify: (s) => states.push(s),
+    beforeInstall,
   });
   return { au, timers, states, updater };
 }
@@ -167,4 +168,35 @@ test('keeps release notes from string, array and null update info', () => {
   assert.equal(updater.releaseNotes(), 'Hello there');
   au.emit('update-available', { releaseNotes: null });
   assert.equal(updater.releaseNotes(), '');
+});
+
+test('beforeInstall resolves first, then quitAndInstall runs', async () => {
+  const order: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const { au, updater } = setup(async () => ({ busy: false }), async () => {
+    order.push('before-start');
+    await gate;
+    order.push('before-done');
+  });
+  au.quitAndInstall = () => {
+    order.push('install');
+  };
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(order, ['before-start'], 'install waits for beforeInstall');
+  release();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(order, ['before-start', 'before-done', 'install']);
+  assert.equal(updater.getState(), 'ready');
+});
+
+test('a failing beforeInstall does not block the install', async () => {
+  const { au } = setup(async () => ({ busy: false }), async () => {
+    throw new Error('stop failed');
+  });
+  au.emit('update-downloaded');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(au.installs, 1);
 });

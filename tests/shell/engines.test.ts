@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { startEngine, type EngineSpec, type EngineStatus } from '../../shell/engines.ts';
+import { startEngine, stopAll, type EngineSpec, type EngineStatus } from '../../shell/engines.ts';
 
 class FakeChild extends EventEmitter {
   pid = 123;
@@ -282,4 +282,31 @@ test('stop() after crashed and the supervisor has ended: still resolves, keeps c
   await s.tick();
   assert.equal(await settles(s.engine.stop()), 'resolved');
   assert.equal(s.engine.status().state, 'crashed');
+});
+
+test('stopAll resolves when every engine stopped, without waiting for the timer', async () => {
+  const timers: { fn: () => void; ms: number }[] = [];
+  const stopped: string[] = [];
+  const engines = ['a', 'b'].map((n) => ({ status: () => ({ name: 'live' as const, state: 'off' as const }), stop: async () => void stopped.push(n) }));
+  await stopAll(engines, 15_000, (fn, ms) => (timers.push({ fn, ms }), 0));
+  assert.deepEqual(stopped, ['a', 'b']);
+  assert.equal(timers[0]!.ms, 15_000);
+});
+
+test('stopAll still finishes after the timeout when a stop never resolves', async () => {
+  let fire!: () => void;
+  const engines = [{ status: () => ({ name: 'live' as const, state: 'running' as const }), stop: () => new Promise<void>(() => {}) }];
+  const done = stopAll(engines, 15_000, (fn) => ((fire = fn), 0));
+  let finished = false;
+  void done.then(() => (finished = true));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(finished, false);
+  fire();
+  await done;
+  assert.equal(finished, true);
+});
+
+test('stopAll survives a stop that rejects', async () => {
+  const engines = [{ status: () => ({ name: 'live' as const, state: 'running' as const }), stop: () => Promise.reject(new Error('x')) }];
+  await stopAll(engines, 15_000, () => 0);
 });

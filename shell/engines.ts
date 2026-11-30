@@ -224,3 +224,17 @@ export function startEngine(spec: EngineSpec, deps: EngineDeps): EngineHandle {
     },
   };
 }
+
+/** Longest wait for engines to stop on quit or before an update installs. */
+export const STOP_ALL_MS = 15_000;
+
+/** Stops every engine; gives up waiting after timeoutMs (a stuck engine must not block quitting). Never rejects. */
+export async function stopAll(
+  engines: readonly EngineHandle[],
+  timeoutMs: number,
+  setTimer: (fn: () => void, ms: number) => unknown,
+): Promise<void> {
+  const stopped = Promise.allSettled(engines.map((e) => e.stop()));
+  const timeout = new Promise<void>((resolve) => void setTimer(resolve, timeoutMs));
+  await Promise.race([stopped, timeout]);
+}

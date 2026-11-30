@@ -5,7 +5,7 @@ import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
 import { createUpdater, type AutoUpdaterLike, type UpdateState, type Updater } from './updater.ts';
 import type { IdleProbe } from './idle.ts';
-import { startEngine, type EngineHandle, type EngineStatus } from './engines.ts';
+import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineStatus } from './engines.ts';
 import { liveEngineSpec } from './live-engine.ts';
 import { portOwner } from './ports.ts';
 
@@ -25,6 +25,10 @@ const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 function sendEnginesStatus(): void {
   if (win && !win.isDestroyed()) win.webContents.send('engines:status', [...engineStatuses.values()]);
+}
+
+function stopEngines(): Promise<void> {
+  return stopAll(engines, STOP_ALL_MS, (fn, ms) => setTimeout(fn, ms));
 }
 
 function startEngines(): void {
@@ -50,7 +54,7 @@ function startEngines(): void {
 }
 
 function showWindow(): void {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -76,6 +80,7 @@ function setupUpdates(): Updater {
         probes: idleProbes,
         setTimer,
         notify,
+        beforeInstall: stopEngines,
       })
     : {
         check: async () => notify('none'),
@@ -156,7 +161,7 @@ if (!acquireSingleInstance(app, showWindow)) {
     event.preventDefault();
     if (stopRequested) return; // already stopping: ignore repeated quit requests
     stopRequested = true;
-    void Promise.allSettled(engines.map((e) => e.stop())).then(() => {
+    void stopEngines().then(() => {
       enginesStopped = true;
       app.quit();
     });

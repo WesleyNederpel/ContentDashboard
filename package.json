@@ -27,10 +27,10 @@
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
+    "ws": "8.23.0",
     "yaml": "2.9.1"
   },
   "dependencies": {
-    "electron-updater": "6.8.11",
-    "ws": "8.23.0"
+    "electron-updater": "6.8.11"
   }
 }
