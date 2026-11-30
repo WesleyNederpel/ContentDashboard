@@ -41,3 +41,65 @@ for (const name of SCREENS) {
 }
 
 show(SCREENS[0]);
+
+// ---- Settings -> Updates ----
+interface StreamAppApi {
+  version(): Promise<string>;
+  updateStatus(): Promise<{ state: string; error: string }>;
+  checkForUpdates(): Promise<void>;
+  restartToUpdate(): Promise<{ installed: boolean; reason: string }>;
+  onUpdateState(cb: (state: string) => void): void;
+}
+
+const api = (window as unknown as { streamApp?: StreamAppApi }).streamApp;
+
+const STATE_TEXT: Record<string, string> = {
+  none: 'You are up to date.',
+  checking: 'Checking for updates...',
+  downloading: 'Downloading an update...',
+  ready: 'An update is ready. Restarting to install it.',
+  waiting: 'An update is downloaded and will install as soon as the app is idle.',
+  error: 'The update check failed.',
+};
+
+function setupUpdates(settings: HTMLElement): void {
+  if (!api) return;
+  const section = document.createElement('div');
+  section.className = 'updates';
+  const heading = document.createElement('h2');
+  heading.textContent = 'Updates';
+  const version = document.createElement('p');
+  const status = document.createElement('p');
+  status.id = 'update-status';
+  const note = document.createElement('p');
+  note.className = 'muted';
+  const checkBtn = document.createElement('button');
+  checkBtn.type = 'button';
+  checkBtn.textContent = 'Check now';
+  const restartBtn = document.createElement('button');
+  restartBtn.type = 'button';
+  restartBtn.textContent = 'Restart now';
+  restartBtn.hidden = true;
+  section.append(heading, version, status, note, checkBtn, restartBtn);
+  settings.append(section);
+
+  const render = (state: string): void => {
+    status.textContent = STATE_TEXT[state] ?? state;
+    restartBtn.hidden = state !== 'ready' && state !== 'waiting';
+  };
+  void api.version().then((v) => (version.textContent = `Version ${v}`));
+  void api.updateStatus().then((s) => render(s.state));
+  api.onUpdateState(render);
+
+  checkBtn.addEventListener('click', () => {
+    note.textContent = '';
+    void api.checkForUpdates();
+  });
+  restartBtn.addEventListener('click', () => {
+    void api.restartToUpdate().then((r) => {
+      note.textContent = r.installed ? '' : `Not now, the app is busy (${r.reason || 'unknown'}). It will install when idle.`;
+    });
+  });
+}
+
+setupUpdates(panels.get('Settings')!);

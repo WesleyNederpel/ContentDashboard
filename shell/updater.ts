@@ -1,0 +1,102 @@
+import { canInstallNow, type IdleProbe } from './idle.ts';
+
+export type UpdateState = 'none' | 'checking' | 'downloading' | 'ready' | 'waiting' | 'error';
+
+/** The subset of electron-updater's autoUpdater we use (so tests can fake it). */
+export interface AutoUpdaterLike {
+  autoDownload: boolean;
+  autoInstallOnAppQuit: boolean;
+  on(event: string, listener: (...args: any[]) => void): unknown;
+  checkForUpdates(): Promise<unknown>;
+  quitAndInstall(): void;
+}
+
+export interface UpdaterDeps {
+  autoUpdater: AutoUpdaterLike;
+  probes: IdleProbe[];
+  /** Repeating timer; returns a function that cancels it. */
+  setTimer: (fn: () => void, ms: number) => () => void;
+  notify: (state: UpdateState) => void;
+}
+
+export interface Updater {
+  check(): Promise<void>;
+  installIfIdle(): Promise<boolean>;
+  getState(): UpdateState;
+  lastBusyReason(): string;
+  lastError(): string;
+}
+
+const POLL_MS = 60_000;
+
+function shortMessage(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.split('\n')[0]!.slice(0, 120);
+}
+
+export function createUpdater(deps: UpdaterDeps): Updater {
+  const { autoUpdater, probes } = deps;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = false;
+
+  let state: UpdateState = 'none';
+  let downloaded = false;
+  let busyReason = '';
+  let errorText = '';
+  let cancelPoll: (() => void) | null = null;
+
+  const set = (s: UpdateState): void => {
+    state = s;
+    deps.notify(s);
+  };
+  const stopPoll = (): void => {
+    cancelPoll?.();
+    cancelPoll = null;
+  };
+
+  async function installIfIdle(): Promise<boolean> {
+    if (!downloaded) return false;
+    const r = await canInstallNow(probes);
+    if (!r.ok) {
+      busyReason = r.reason ?? 'unknown';
+      if (state !== 'waiting') set('waiting');
+      cancelPoll ??= deps.setTimer(() => void installIfIdle(), POLL_MS);
+      return false;
+    }
+    busyReason = '';
+    stopPoll();
+    set('ready');
+    autoUpdater.quitAndInstall();
+    return true;
+  }
+
+  autoUpdater.on('checking-for-update', () => set('checking'));
+  autoUpdater.on('update-available', () => set('downloading'));
+  autoUpdater.on('download-progress', () => set('downloading'));
+  autoUpdater.on('update-not-available', () => set('none'));
+  autoUpdater.on('update-downloaded', () => {
+    downloaded = true;
+    void installIfIdle();
+  });
+  autoUpdater.on('error', (e: unknown) => {
+    errorText = shortMessage(e);
+    set('error');
+  });
+
+  return {
+    async check() {
+      if (downloaded) return;
+      set('checking');
+      try {
+        await autoUpdater.checkForUpdates();
+      } catch (e) {
+        errorText = shortMessage(e);
+        set('error');
+      }
+    },
+    installIfIdle,
+    getState: () => state,
+    lastBusyReason: () => busyReason,
+    lastError: () => errorText,
+  };
+}

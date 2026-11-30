@@ -57,3 +57,20 @@ body { display: flex; }
 
 .panel h1 { margin: 0; font-size: 22px; font-weight: 600; }
 .panel[hidden] { display: none; }
+
+.updates { margin-top: 24px; }
+.updates h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.updates p { margin: 4px 0; }
+.updates .muted { color: var(--text-muted); }
+.updates button {
+  margin: 8px 8px 0 0;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-active);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.updates button:hover { background: var(--bg-hover); }
+.updates button[hidden] { display: none; }

@@ -18,6 +18,17 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node24',
+  external: ['electron', 'electron-updater'],
+  logLevel: 'warning',
+});
+
+await build({
+  entryPoints: [join(root, 'shell', 'preload.ts')],
+  outfile: join(out, 'shell', 'preload.cjs'),
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node24',
   external: ['electron'],
   logLevel: 'warning',
 });

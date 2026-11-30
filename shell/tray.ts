@@ -2,6 +2,7 @@ import { Menu, Tray, nativeImage } from 'electron';
 
 export interface TrayActions {
   open: () => void;
+  checkForUpdates?: () => void;
   quit: () => void;
 }
 
@@ -12,6 +13,9 @@ export function createTray(iconPath: string, actions: TrayActions): Tray {
     Menu.buildFromTemplate([
       { label: 'Open', click: actions.open },
       { type: 'separator' },
+      ...(actions.checkForUpdates
+        ? [{ label: 'Check for updates', click: actions.checkForUpdates }]
+        : []),
       { label: 'Quit', click: actions.quit },
     ]),
   );
