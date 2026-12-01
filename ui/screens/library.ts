@@ -1,5 +1,5 @@
 import { clip, EngineError } from '../api.ts';
-import { button, el } from '../dom.ts';
+import { button, el, pauseMedia } from '../dom.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenDef } from '../router.ts';
 import { streamApp } from '../streamapp.ts';
@@ -37,7 +37,7 @@ export const libraryScreen: ScreenDef = {
     let tries = 0;
 
     const stop = (): void => {
-      for (const m of player.querySelectorAll('audio, video')) (m as HTMLMediaElement).pause();
+      pauseMedia(player);
       player.replaceChildren(); // dropping the element ends the sound and the download
       player.hidden = true;
     };
@@ -97,7 +97,7 @@ export const libraryScreen: ScreenDef = {
 
     async function load(): Promise<void> {
       clearTimeout(retry);
-      if (!shown || data != null) return render();
+      if (!shown) return render();
       const mine = ++seq;
       try {
         const d = await clip.get<unknown>('/api/library');
@@ -107,6 +107,7 @@ export const libraryScreen: ScreenDef = {
         pollError = null;
       } catch (e) {
         if (mine !== seq) return;
+        if (data != null) return; // keep the list we have
         pollError = e instanceof EngineError && e.status === 0 ? 'The clip engine is not running.' : e instanceof Error ? e.message : String(e);
       }
       render();

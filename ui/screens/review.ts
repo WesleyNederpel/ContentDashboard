@@ -1,5 +1,5 @@
 import { clip, clipMediaUrl, EngineError } from '../api.ts';
-import { button, el } from '../dom.ts';
+import { button, el, pauseMedia } from '../dom.ts';
 import { createFeedback } from '../feedback.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenDef } from '../router.ts';
@@ -55,6 +55,7 @@ export const reviewScreen: ScreenDef = {
 
     let items: ReviewItem[] = [];
     let engines: EngineStatusLike[] = [];
+    let enginesKnown = false; // no "not running" before the first status arrives
     let pollError: string | null = null;
     let shown = false;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -402,10 +403,11 @@ export const reviewScreen: ScreenDef = {
 
     // ------------------------------------------------------------ render and poll
     function render(): void {
-      const msg = reviewEngineMessage(engines) ?? pollError;
+      const msg = (enginesKnown ? reviewEngineMessage(engines) : null) ?? pollError;
       message.hidden = !msg;
       message.textContent = msg ?? '';
       list.hidden = !!msg;
+      if (msg) pauseMedia(list);
       empty.hidden = !!msg || items.length > 0;
       if (msg) return;
       const seen = new Set<string>();
@@ -435,7 +437,7 @@ export const reviewScreen: ScreenDef = {
 
     async function poll(): Promise<void> {
       if (!shown) return;
-      if (reviewEngineMessage(engines)) return render(); // the engine is down: no request, no spinner
+      if (enginesKnown && reviewEngineMessage(engines)) return render(); // the engine is down: no request, no spinner
       const mine = ++seq;
       try {
         const data = await clip.get<unknown>('/api/review');
@@ -451,6 +453,7 @@ export const reviewScreen: ScreenDef = {
 
     const onEngines = (list2: EngineStatusLike[]): void => {
       engines = list2;
+      enginesKnown = true;
       pollError = null;
       render();
       if (shown) void poll(); // the engine came or went: refresh now
@@ -472,6 +475,7 @@ export const reviewScreen: ScreenDef = {
         if (timer) clearInterval(timer);
         timer = undefined;
         seq++; // drop an answer still on its way
+        pauseMedia(list); // a preview does not play on behind another screen
       },
     };
   },

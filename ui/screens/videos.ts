@@ -1,5 +1,5 @@
 import { clip, clipMediaUrl, EngineError } from '../api.ts';
-import { button, el, externalLink } from '../dom.ts';
+import { button, el, externalLink, pauseMedia } from '../dom.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import { createFeedback } from '../feedback.ts';
 import type { ScreenDef } from '../router.ts';
@@ -555,7 +555,7 @@ export const videosScreen: ScreenDef = {
         timer = undefined;
         seq++; // drop an answer still on its way
         detailSeq++;
-        for (const v of detailBox.querySelectorAll('video')) v.pause(); // do not play on behind another screen
+        pauseMedia(detailBox); // do not play on behind another screen
       },
     };
   },

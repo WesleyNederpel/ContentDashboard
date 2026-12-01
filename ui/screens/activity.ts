@@ -1,6 +1,6 @@
 import { clip, clipMediaUrl, EngineError } from '../api.ts';
 import { chart, destroyChart, token, type ChartInstance } from '../charts.ts';
-import { button, el, externalLink } from '../dom.ts';
+import { button, el, externalLink, pauseMedia } from '../dom.ts';
 import { safeUrl } from '../url.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import { createFeedback } from '../feedback.ts';
@@ -824,6 +824,7 @@ export function createActivityScreen(goTo: (id: ScreenId) => void): ScreenDef {
           rowsTimer = undefined;
           seq++; // drop an answer still on its way
           rowsSeq++;
+          pauseMedia(detailBox); // the Listen player does not play on behind another screen
           clearChart();
         },
       };

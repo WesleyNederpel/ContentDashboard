@@ -109,7 +109,7 @@ export const liveScreen: ScreenDef = {
 
     onEngines([]);
     if (streamApp) {
-      void streamApp.enginesStatus().then(onEngines);
+      void streamApp.enginesStatus().then(onEngines).catch(() => {});
       streamApp.onEnginesStatus(onEngines);
     }
 

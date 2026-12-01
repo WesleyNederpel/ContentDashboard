@@ -32,7 +32,7 @@ function nextSlot(clips: NonNullable<HomeInput['posting']>['clips'] & object, no
   const slotted = clips.filter((c) => c.slot);
   const time = (c: { slot_at?: string | null }): number => (c.slot_at ? Date.parse(c.slot_at) : NaN);
   const sorted = [...slotted].sort((a, b) => (time(a) || 0) - (time(b) || 0));
-  return sorted.find((c) => !(time(c) < now)) ?? sorted[0];
+  return sorted.find((c) => !(time(c) < now));
 }
 
 export function homeBoard(input: HomeInput): HomeCard[] {
@@ -61,7 +61,9 @@ export function homeBoard(input: HomeInput): HomeCard[] {
   }
 
   // Engines
-  const problems = input.engines.filter((e) => e.state !== 'running' && e.state !== 'off');
+  // `off` with a reason (the shell's "not configured") is a problem; a plain `off` is switched off on purpose.
+  const offWhy = input.engines.filter((e) => e.state === 'off' && e.reason);
+  const problems = [...input.engines.filter((e) => e.state !== 'running' && e.state !== 'off'), ...offWhy];
   const lines = input.engines.map((e) => {
     const t = engineCardText(e);
     return `${t.title}: ${t.label}${t.reason ? ` (${t.reason})` : ''}`;
@@ -70,7 +72,16 @@ export function homeBoard(input: HomeInput): HomeCard[] {
   cards.push({
     id: 'engines',
     title: 'Engines',
-    value: input.engines.length === 0 ? 'Not started yet' : problems.length === 0 ? 'All running' : bad ? 'Needs attention' : 'Starting',
+    value:
+      input.engines.length === 0
+        ? 'Not started yet'
+        : problems.length === 0
+          ? 'All running'
+          : bad
+            ? 'Needs attention'
+            : input.engines.some((e) => e.state === 'starting')
+              ? 'Starting'
+              : `${engineCardText(offWhy[0]).title} off`,
     tone: input.engines.length === 0 ? 'off' : bad ? 'bad' : problems.length ? 'warn' : input.engines.every((e) => e.state === 'running') ? 'ok' : 'off',
     ...(lines.length ? { detail: lines.join('\n') } : {}),
   });
@@ -108,10 +119,13 @@ export function homeBoard(input: HomeInput): HomeCard[] {
   else {
     const clips = input.posting.clips ?? [];
     const next = nextSlot(clips, now);
+    const count = `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} today`;
     cards.push(
       next
-        ? { id: 'posts', title: 'Posts today', value: `${next.slot} ${next.name}`, tone: 'ok', detail: `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} today` }
-        : { id: 'posts', title: 'Posts today', value: 'Nothing planned today', tone: 'off' },
+        ? { id: 'posts', title: 'Posts today', value: `${next.slot} ${next.name}`, tone: 'ok', detail: count }
+        : clips.some((c) => c.slot)
+          ? { id: 'posts', title: 'Posts today', value: 'No more posts today', tone: 'off', detail: count }
+          : { id: 'posts', title: 'Posts today', value: 'Nothing planned today', tone: 'off' },
     );
   }
 
@@ -120,6 +134,8 @@ export function homeBoard(input: HomeInput): HomeCard[] {
   if (clipStatus && ['missing_runtime', 'crashed', 'port_in_use'].includes(clipStatus.state)) {
     const t = engineCardText(clipStatus);
     cards.push({ id: 'setup', title: 'Setup', value: `Clip engine: ${t.label}`, tone: 'bad', detail: t.reason, goTo: 'settings' });
+  } else if (clipStatus?.state === 'off' && clipStatus.reason === 'not configured') {
+    cards.push({ id: 'setup', title: 'Setup', value: 'Choose the ClipEditor folder', tone: 'warn', goTo: 'settings' });
   }
   return cards;
 }

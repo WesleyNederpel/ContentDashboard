@@ -7,6 +7,11 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: st
   return node;
 }
 
+/** Pause every <audio>/<video> under `root` (a screen that is hidden must not play on). */
+export function pauseMedia(root: ParentNode): void {
+  for (const m of root.querySelectorAll('audio, video')) (m as HTMLMediaElement).pause();
+}
+
 export function button(label: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', undefined, label);
   b.type = 'button';

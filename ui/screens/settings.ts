@@ -393,7 +393,7 @@ export const settingsScreen: ScreenDef = {
       const nowLive = l?.state === 'running';
       // The clip half says why it is unavailable; the folder picker above is the way out of "not configured".
       clipMsg.hidden = nowClip;
-      const why = reviewEngineMessage(engines);
+      const why = reviewEngineMessage(engines, { inSettings: true });
       clipMsg.textContent = why ? `${why} Keys, Discord and Browser posting need it.` : '';
       for (const part of clipParts) part.hidden = !nowClip;
       if (nowClip && !clipUp) void loadClip();

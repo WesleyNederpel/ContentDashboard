@@ -55,7 +55,7 @@ export function createHomeScreen(goTo: (id: ScreenId) => void): ScreenDef {
           engines = list;
           render();
           if (timer) void poll();
-        });
+        }).catch(() => {});
         streamApp.onEnginesStatus(onEngines);
       }
 

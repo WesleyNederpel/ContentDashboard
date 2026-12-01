@@ -127,15 +127,22 @@ test('reviewActionState: disabled only while the key is pending', () => {
   assert.deepEqual(reviewActionState(pending, 'other'), { disabled: false });
 });
 
-test('reviewEngineMessage: running none; every other state (or no entry) says not running, with the reason', () => {
+test('reviewEngineMessage: running none; every other state (or no entry) says not running, with the reason as a sentence', () => {
   assert.equal(reviewEngineMessage([{ name: 'clip', state: 'running' }]), null);
   assert.equal(reviewEngineMessage([{ name: 'clip', state: 'starting' }]), 'The clip engine is starting.');
-  for (const state of ['crashed', 'port_in_use', 'off', 'missing_runtime', 'not_configured']) {
+  for (const state of ['crashed', 'port_in_use', 'off', 'missing_runtime']) {
     assert.equal(reviewEngineMessage([{ name: 'clip', state }]), 'The clip engine is not running.', state);
-    assert.equal(reviewEngineMessage([{ name: 'clip', state, reason: 'Python 3.12 not found' }]), 'The clip engine is not running. Python 3.12 not found', state);
+    assert.equal(reviewEngineMessage([{ name: 'clip', state, reason: 'Python 3.12 not found' }]), 'The clip engine is not running. Python 3.12 not found.', state);
+    assert.equal(reviewEngineMessage([{ name: 'clip', state, reason: 'exited with code 1.' }]), 'The clip engine is not running. Exited with code 1.', state);
   }
   assert.equal(reviewEngineMessage([]), 'The clip engine is not running.');
   assert.equal(reviewEngineMessage([{ name: 'live', state: 'running' }]), 'The clip engine is not running.');
+});
+
+test('reviewEngineMessage: the real "not configured" shell status asks for the ClipEditor folder', () => {
+  const real = [{ name: 'clip', state: 'off', reason: 'not configured' }];
+  assert.equal(reviewEngineMessage(real), 'No ClipEditor folder is set on this PC. Choose it in Settings → This PC.');
+  assert.equal(reviewEngineMessage(real, { inSettings: true }), 'No ClipEditor folder is set on this PC. Choose it under This PC below.');
 });
 
 test('cardSignature ignores everything but the item, so a pending action never rebuilds the card', () => {

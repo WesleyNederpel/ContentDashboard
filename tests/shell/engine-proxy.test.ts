@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { proxyRequest, type HttpOpts, type ProxyRequest } from '../../shell/engine-proxy.ts';
+import { BAD_SENDER, isMainFrame, proxyRequest, type HttpOpts, type ProxyRequest } from '../../shell/engine-proxy.ts';
 
 type Sent = { opts: HttpOpts; body?: string };
 function fake(answer: { status: number; contentType: string; text: string } | Error) {
@@ -70,4 +70,13 @@ test('a GET carries no body', async () => {
   const f = fake(json(200, {}));
   await proxyRequest({ engine: 'clip', method: 'GET', path: '/api/a', body: { no: 1 } } as ProxyRequest, f);
   assert.equal(f.calls[0]!.body, undefined);
+});
+
+test('isMainFrame: only the very same main frame passes; a sub-frame, null or undefined does not', () => {
+  const main = {};
+  assert.equal(isMainFrame(main, main), true);
+  assert.equal(isMainFrame({}, main), false);
+  assert.equal(isMainFrame(null, main), false);
+  assert.equal(isMainFrame(undefined, undefined), false);
+  assert.deepEqual(BAD_SENDER, { ok: false, status: 400, data: null, error: 'bad sender' });
 });

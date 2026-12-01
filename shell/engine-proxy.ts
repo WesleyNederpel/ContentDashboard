@@ -44,6 +44,13 @@ function headersFor(engine: EngineName, hasBody: boolean): Record<string, string
   return h;
 }
 
+/** Only the app's own top-level page may call the main process (not a panel or other frame). */
+export function isMainFrame(senderFrame: unknown, mainFrame: unknown): boolean {
+  return senderFrame != null && senderFrame === mainFrame;
+}
+
+export const BAD_SENDER: ProxyResponse = { ok: false, status: 400, data: null, error: 'bad sender' };
+
 export async function proxyRequest(req: ProxyRequest, deps: ProxyDeps): Promise<ProxyResponse> {
   if (!isAllowedPath(req.path)) return { ok: false, status: 400, data: null, error: 'path not allowed' };
   const target = TARGETS[req.engine];

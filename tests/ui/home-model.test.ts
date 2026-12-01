@@ -118,3 +118,32 @@ test('clip engine running but one answer missing is flagged, not hidden', () => 
   assert.equal(card({ ...base, claude: null }, 'claude').tone, 'warn');
   assert.equal(card({ ...base, review: null }, 'review').tone, 'warn');
 });
+
+test('posts card: every slot passed says No more posts today, not a past slot', () => {
+  const posting = {
+    ...base.posting!,
+    clips: [{ name: 'past', slot: '08:00', slot_at: '2026-12-01T08:00:00+01:00', platforms: ['tiktok'] }],
+  };
+  const c = card({ ...base, posting }, 'posts');
+  assert.equal(c.value, 'No more posts today');
+  assert.equal(c.tone, 'off');
+  assert.equal(c.detail, '1 clip today');
+});
+
+test('engines card: the real not-configured clip engine is a problem, not All running', () => {
+  const engines = [running[0], { name: 'clip', state: 'off', reason: 'not configured' }];
+  const c = card({ ...base, engines }, 'engines');
+  assert.notEqual(c.value, 'All running');
+  assert.equal(c.value, 'Clip engine off');
+  assert.equal(c.tone, 'warn');
+  const s = card({ ...base, engines }, 'setup');
+  assert.equal(s.value, 'Choose the ClipEditor folder');
+  assert.equal(s.goTo, 'settings');
+  assert.equal(s.tone, 'warn');
+});
+
+test('engines card: off without a reason (switched off on purpose) stays quiet', () => {
+  const c = card({ ...base, engines: [running[0], { name: 'clip', state: 'off' }] }, 'engines');
+  assert.equal(c.value, 'All running');
+  assert.equal(homeBoard({ ...base, engines: [running[0], { name: 'clip', state: 'off' }] }).some((x) => x.id === 'setup'), false);
+});

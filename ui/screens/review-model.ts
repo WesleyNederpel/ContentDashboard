@@ -203,11 +203,17 @@ export function reviewActionState(pending: ReadonlySet<string>, key: string): { 
 }
 
 /** What the screen says instead of the cards while the clip engine is not running; null when it runs. */
-export function reviewEngineMessage(engines: EngineStatusLike[]): string | null {
+export function reviewEngineMessage(engines: EngineStatusLike[], opts: { inSettings?: boolean } = {}): string | null {
   const clip = engines.find((e) => e.name === 'clip');
   if (clip?.state === 'running') return null;
   if (clip?.state === 'starting') return 'The clip engine is starting.';
-  return `The clip engine is not running.${clip?.reason ? ` ${clip.reason}` : ''}`;
+  const why = clip?.reason?.trim();
+  if (why === 'not configured') {
+    return `No ClipEditor folder is set on this PC. Choose it ${opts.inSettings ? 'under This PC below' : 'in Settings → This PC'}.`;
+  }
+  if (!why) return 'The clip engine is not running.';
+  const sentence = why.charAt(0).toUpperCase() + why.slice(1);
+  return `The clip engine is not running. ${/[.!?]$/.test(sentence) ? sentence : `${sentence}.`}`;
 }
 
 /** When a card must be rebuilt: only when its item changed. A pending action does not count (it would unload the live video). */

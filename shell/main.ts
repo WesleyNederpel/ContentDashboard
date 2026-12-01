@@ -15,10 +15,15 @@ import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
 import { createSerialQueue } from './serial-queue.ts';
 import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
-import { proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
+import { BAD_SENDER, isMainFrame, proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
+
+/** IPC handlers answer only the app's own main frame. */
+function handle(channel: string, fn: (...args: any[]) => unknown, deny: () => unknown = () => { throw new Error('bad sender'); }): void {
+  ipcMain.handle(channel, (e, ...args) => (isMainFrame(e.senderFrame, win?.webContents.mainFrame) ? fn(...args) : deny()));
+}
 // Module-level so the Tray is not garbage-collected.
 let tray: TrayHandle | null = null;
 // Latest update line for the tray; applied when the tray is created later.
@@ -172,10 +177,10 @@ function setupUpdates(): Updater {
         lastError: () => '',
         releaseNotes: () => '',
       };
-  ipcMain.handle('app:version', () => app.getVersion());
-  ipcMain.handle('update:status', () => ({ state: updater.getState(), error: updater.lastError(), notes: updater.releaseNotes() }));
-  ipcMain.handle('update:check', () => updater.check());
-  ipcMain.handle('update:restart', async () => {
+  handle('app:version', () => app.getVersion());
+  handle('update:status', () => ({ state: updater.getState(), error: updater.lastError(), notes: updater.releaseNotes() }));
+  handle('update:check', () => updater.check());
+  handle('update:restart', async () => {
     const installed = await updater.installIfIdle();
     return { installed, reason: updater.lastBusyReason() };
   });
@@ -229,10 +234,10 @@ if (!acquireSingleInstance(app, showWindow)) {
   void app.whenReady().then(() => {
     const iconPath = join(import.meta.dirname, '..', 'assets', 'icon.ico');
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
-    ipcMain.handle('engine:request', (_e, req: unknown) => proxyRequest(validated(req), { send: proxySend }));
-    ipcMain.handle('engines:get', () => [...engineStatuses.values()]);
-    ipcMain.handle('settings:get', () => readSettings(settingsFile(app.getPath('userData'))));
-    ipcMain.handle('settings:pickClipFolder', () => pickClipFolder());
+    handle('engine:request', (req: unknown) => proxyRequest(validated(req), { send: proxySend }), () => BAD_SENDER);
+    handle('engines:get', () => [...engineStatuses.values()]);
+    handle('settings:get', () => readSettings(settingsFile(app.getPath('userData'))));
+    handle('settings:pickClipFolder', () => pickClipFolder());
     win = createWindow(iconPath);
     startEngines();
     const updater = setupUpdates();
