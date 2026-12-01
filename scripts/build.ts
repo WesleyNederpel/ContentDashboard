@@ -64,6 +64,9 @@ execFileSync(process.execPath, [join(root, 'engines', 'live', 'scripts', 'build-
 
 copyFileSync(join(root, 'ui', 'index.html'), join(out, 'ui', 'index.html'));
 copyFileSync(join(root, 'ui', 'style.css'), join(out, 'ui', 'style.css'));
+// Chart.js (vendored in the clip engine, no new dependency) is a plain script the screens use as a global (ui/charts.ts).
+mkdirSync(join(out, 'ui', 'vendor'), { recursive: true });
+copyFileSync(join(root, 'engines', 'clip', 'dashboard', 'vendor', 'chart.umd.min.js'), join(out, 'ui', 'vendor', 'chart.umd.min.js'));
 // The Live screen reuses the live panel's modules, so it needs the panel's styles, scoped under .live-screen.
 writeFileSync(join(out, 'ui', 'live-panel.css'), scopePanelCss(readFileSync(join(root, 'engines', 'live', 'web', 'panel', 'panel.css'), 'utf8')));
 copyFileSync(join(root, 'assets', 'icon.ico'), join(out, 'assets', 'icon.ico'));

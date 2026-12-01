@@ -18,6 +18,13 @@ export function isAuthUrl(url: string): boolean {
   return u.host === 'localhost:8765' && CLIP_LOGIN_PATHS.has(u.pathname);
 }
 
+/** The Activity screen's Twitch links: a VOD page (with its `?t=` time), over https, and nothing else of Twitch. */
+export function isTwitchVodUrl(url: string): boolean {
+  const u = parse(url);
+  if (!u || u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+  return (u.hostname === 'www.twitch.tv' || u.hostname === 'twitch.tv') && /^\/videos\/\d+$/.test(u.pathname);
+}
+
 /** Subframes (the embedded panel) may only load pages of the live engine itself. */
 export function isPanelFrameUrl(url: string): boolean {
   const u = parse(url);

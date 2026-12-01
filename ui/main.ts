@@ -1,4 +1,5 @@
 import { createRouter } from './router.ts';
+import { createActivityScreen } from './screens/activity.ts';
 import { createHomeScreen } from './screens/home.ts';
 import { liveScreen } from './screens/live.ts';
 import { placeholderScreen } from './screens/placeholder.ts';
@@ -9,7 +10,7 @@ const router = createRouter(document.getElementById('sidebar')!, document.getEle
   createHomeScreen((id) => router.show(id)),
   liveScreen,
   reviewScreen,
-  placeholderScreen('activity', 'Activity'),
+  createActivityScreen((id) => router.show(id)),
   placeholderScreen('videos', 'Videos & Posting'),
   placeholderScreen('stats', 'Stats'),
   placeholderScreen('library', 'Library'),

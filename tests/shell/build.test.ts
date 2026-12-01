@@ -17,6 +17,9 @@ test('build produces the shell and the UI without .ts imports', () => {
   assert.ok(existsSync(join(root, 'out', 'ui', 'main.js')), 'out/ui/main.js exists');
   assert.ok(existsSync(join(root, 'out', 'ui', 'style.css')), 'out/ui/style.css exists');
 
+  assert.ok(existsSync(join(root, 'out', 'ui', 'vendor', 'chart.umd.min.js')), 'the vendored Chart.js is copied');
+  assert.match(readFileSync(join(root, 'out', 'ui', 'index.html'), 'utf8'), /vendor\/chart\.umd\.min\.js[^]*main\.js/, 'Chart.js loads before main.js');
+
   const live = join(root, 'out', 'engines', 'live');
   assert.ok(existsSync(join(live, 'main.mjs')), 'out/engines/live/main.mjs exists');
   assert.ok(existsSync(join(live, 'web', 'panel', 'index.html')), 'live web panel is built');

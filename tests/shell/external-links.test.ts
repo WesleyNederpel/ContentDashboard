@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAuthUrl, isPanelFrameUrl } from '../../shell/external-links.ts';
+import { isAuthUrl, isPanelFrameUrl, isTwitchVodUrl } from '../../shell/external-links.ts';
 
 test('only /auth/ URLs of the live engine may open in the browser', () => {
   assert.equal(isAuthUrl('http://127.0.0.1:4790/auth/twitch'), true);
@@ -40,4 +40,20 @@ test('the clip engine login pages open in the browser, its API does not', () => 
     'http://localhost:8765@evil.example/tiktok/login',
     'http://localhost:8766/tiktok/login',
   ]) assert.equal(isAuthUrl(bad), false, bad);
+});
+
+test('only Twitch VOD pages may open in the browser besides the logins', () => {
+  assert.equal(isTwitchVodUrl('https://www.twitch.tv/videos/123'), true);
+  assert.equal(isTwitchVodUrl('https://www.twitch.tv/videos/123?t=1h2m3s'), true);
+  assert.equal(isTwitchVodUrl('https://twitch.tv/videos/123'), true);
+  for (const bad of [
+    'http://www.twitch.tv/videos/123',
+    'https://www.twitch.tv/somechannel',
+    'https://www.twitch.tv/videos/abc',
+    'https://www.twitch.tv.evil.example/videos/123',
+    'https://evil.example/www.twitch.tv/videos/123',
+    'https://user@www.twitch.tv/videos/123',
+    'file:///C:/x',
+    '',
+  ]) assert.equal(isTwitchVodUrl(bad), false, bad);
 });

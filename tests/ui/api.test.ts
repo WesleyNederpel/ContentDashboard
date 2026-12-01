@@ -7,6 +7,11 @@ test('clipMediaUrl encodes every part', () => {
   assert.equal(clipMediaUrl('media', 'output', 'x/y z.mp4'), 'http://localhost:8765/media/output/x/y%20z.mp4');
 });
 
+test('clipMediaUrl serves the audio of a stream from /streams/<vod>/audio', () => {
+  assert.equal(clipMediaUrl('audio', '123'), 'http://localhost:8765/streams/123/audio');
+  assert.equal(clipMediaUrl('audio', 'a b'), 'http://localhost:8765/streams/a%20b/audio');
+});
+
 test('liveFetch turns a failed answer into a Response', async () => {
   const { liveFetch } = createEngineClients(async () => ({ ok: false, status: 422, data: { errors: ['bad'] } }));
   const res = await liveFetch('/api/settings', { method: 'PUT', body: '{"a":1}' });

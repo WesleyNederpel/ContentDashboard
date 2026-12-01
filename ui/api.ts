@@ -16,6 +16,8 @@ export const CLIP_BASE = 'http://localhost:8765';
 /** A URL the clip engine serves media from; each part is encoded per path segment. */
 export function clipMediaUrl(kind: 'previews' | 'thumb' | 'media' | 'audio', ...parts: string[]): string {
   const rest = parts.flatMap((p) => p.split('/')).map(encodeURIComponent);
+  // The clip engine serves a stream's audio at /streams/<vod>/audio.
+  if (kind === 'audio') return `${CLIP_BASE}/streams/${rest.join('/')}/audio`;
   return [`${CLIP_BASE}/${kind}`, ...rest].join('/');
 }
 
