@@ -5,6 +5,7 @@ import { liveScreen } from './screens/live.ts';
 import { placeholderScreen } from './screens/placeholder.ts';
 import { reviewScreen } from './screens/review.ts';
 import { settingsScreen } from './screens/settings.ts';
+import { statsScreen } from './screens/stats.ts';
 import { videosScreen } from './screens/videos.ts';
 
 const router = createRouter(document.getElementById('sidebar')!, document.getElementById('content')!, [
@@ -13,7 +14,7 @@ const router = createRouter(document.getElementById('sidebar')!, document.getEle
   reviewScreen,
   createActivityScreen((id) => router.show(id)),
   videosScreen,
-  placeholderScreen('stats', 'Stats'),
+  statsScreen,
   placeholderScreen('library', 'Library'),
   settingsScreen,
 ]);

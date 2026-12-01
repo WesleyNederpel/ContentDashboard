@@ -256,3 +256,15 @@ button.home-card { cursor: pointer; }
 .queue-backlog { margin-top: 12px; }
 .confirm-dialog label.field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 12px; }
 .confirm-dialog textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: 360px; resize: vertical; }
+
+/* Stats (reuses the Videos & Posting boxes, buttons and chips) */
+.stats-screen .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.stats-screen .tile { padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-sidebar); }
+.stats-screen .tile .label { font-size: 11px; letter-spacing: 0.05em; }
+.stats-screen .tile .value { font-size: 26px; font-weight: 600; }
+.stats-screen .stats-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.stats-screen .stats-form { display: flex; flex-direction: column; gap: 8px; }
+.stats-screen label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.stats-screen input:not([type="file"]), .stats-screen select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
+.stats-screen .stats-form button { align-self: flex-start; }
+.stats-screen td.actions { white-space: nowrap; }

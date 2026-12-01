@@ -4,7 +4,7 @@ import { button, el, externalLink } from '../dom.ts';
 import { markdownNodes } from '../markdown.ts';
 import { safeUrl } from '../url.ts';
 import { obj, str, type Obj } from './activity-model.ts';
-import { fmt, growthSeries, latestByPost, NAMES, PLATFORMS, videoStats, videoStatus, type StatsData } from './videos-model.ts';
+import { fmt, growthSeries, latestByPost, NAMES, PLATFORMS, videoStats, videoStatus, type Series, type StatsData } from './videos-model.ts';
 
 export type DetailHooks = {
   /** The screen's hooks guard themselves (one createPendingGuard for the whole screen); the detail only calls them. */
@@ -25,6 +25,20 @@ export type Detail = {
 };
 
 const seriesColor = (p: string): string => token(p === 'tiktok' ? '--accent' : p === 'instagram' ? '--text-muted' : '--text');
+
+/** The Chart.js line chart of views against hours since posted (the Stats screen draws the same one). */
+export function growthChartConfig(series: Series[]): { type: string; data: unknown; options: Record<string, unknown> } {
+  return {
+    type: 'line',
+    data: {
+      datasets: series.map((s) => ({ label: NAMES[s.platform], data: s.points, borderColor: seriesColor(s.platform), backgroundColor: seriesColor(s.platform), pointRadius: 2, tension: 0.2 })),
+    },
+    options: {
+      scales: { x: { type: 'linear', min: 0, title: { display: true, text: 'hours since posted' } }, y: { beginAtZero: true, title: { display: true, text: 'views' } } },
+      plugins: { legend: { display: series.length > 0 }, title: { display: !series.length, text: 'No snapshots for this video yet' } },
+    },
+  };
+}
 
 /** The detail of one video: player, numbers per platform, growth chart, log note and plan. `v` is `GET /api/videos/<name>`. */
 export function videoDetail(v: Obj, initial: StatsData, hooks: DetailHooks): Detail {
@@ -114,17 +128,7 @@ export function videoDetail(v: Obj, initial: StatsData, hooks: DetailHooks): Det
   root.append(toolbar, body);
 
   const draw = (): void => {
-      const series = growthSeries(stats, name);
-      chart(canvas, {
-        type: 'line',
-        data: {
-          datasets: series.map((s) => ({ label: NAMES[s.platform], data: s.points, borderColor: seriesColor(s.platform), backgroundColor: seriesColor(s.platform), pointRadius: 2, tension: 0.2 })),
-        },
-        options: {
-          scales: { x: { type: 'linear', min: 0, title: { display: true, text: 'hours since posted' } }, y: { beginAtZero: true, title: { display: true, text: 'views' } } },
-          plugins: { legend: { display: series.length > 0 }, title: { display: !series.length, text: 'No snapshots for this video yet' } },
-        },
-      });
+    chart(canvas, growthChartConfig(growthSeries(stats, name)));
   };
 
   return {
