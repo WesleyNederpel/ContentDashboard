@@ -14,6 +14,11 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      # Step logs need a GitHub sign-in; an annotation does not. Only after a failure: run again, show what failed.
+      - name: Show the failing tests
+        if: failure()
+        shell: bash
+        run: npm test 2>&1 | python .github/show-failures.py "app tests"
       - run: node --test "engines/live/tests/**/*.test.ts"
       - run: npm run typecheck
   clip-engine:
@@ -35,5 +40,11 @@ jobs:
         working-directory: .
       - run: python -m pip install -r ../../.github/clip-ci-requirements.txt
       - run: python -B -m unittest
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+      - name: Show the failing tests
+        if: failure()
+        shell: bash
+        run: python -B -m unittest 2>&1 | python ../../.github/show-failures.py "clip tests"
         env:
           PYTHONDONTWRITEBYTECODE: '1'
