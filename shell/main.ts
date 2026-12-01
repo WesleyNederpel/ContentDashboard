@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import electronUpdater from 'electron-updater';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
@@ -10,7 +11,8 @@ import { liveEngineSpec, type AppPaths } from './live-engine.ts';
 import { engineOwner, portOwner, type PortOwner } from './ports.ts';
 import { clipProbe, liveProbe } from './probes.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
-import { readSettings, settingsFile } from './settings.ts';
+import { readSettings, settingsFile, writeSettings } from './settings.ts';
+import { checkClipFolder } from './clip-folder.ts';
 import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
 import { proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
@@ -37,32 +39,76 @@ function stopEngines(): Promise<void> {
   return stopAll(engines, STOP_ALL_MS, (fn, ms) => setTimeout(fn, ms));
 }
 
-function launchEngine(spec: EngineSpec, owner: () => Promise<PortOwner>): void {
+function launchEngine(spec: EngineSpec, owner: () => Promise<PortOwner>): EngineHandle {
   const log = {
     info: (msg: string, meta?: Record<string, unknown>) => console.log(`[engine:${spec.name}] ${msg}`, meta ?? ''),
     warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[engine:${spec.name}] ${msg}`, meta ?? ''),
     error: (msg: string, meta?: Record<string, unknown>) => console.error(`[engine:${spec.name}] ${msg}`, meta ?? ''),
   };
-  engines.push(
-    startEngine(spec, {
-      portOwner: owner,
-      now: () => Date.now(),
-      setTimer: (fn, ms) => setTimeout(fn, ms),
-      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-      log,
-      onChange: (status) => {
-        engineStatuses.set(status.name, status);
-        sendEnginesStatus();
-      },
-    }),
-  );
+  const handle = startEngine(spec, {
+    portOwner: owner,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    log,
+    onChange: (status) => {
+      engineStatuses.set(status.name, status);
+      sendEnginesStatus();
+    },
+  });
+  engines.push(handle);
+  return handle;
 }
 
+const appPaths = (): AppPaths => ({ isPackaged: app.isPackaged, appPath: app.getAppPath(), execPath: process.execPath });
+
 function startEngines(): void {
-  const paths = { isPackaged: app.isPackaged, appPath: app.getAppPath(), execPath: process.execPath };
+  const paths = appPaths();
   const spec = liveEngineSpec(paths);
   launchEngine(spec, () => portOwner(spec.port, spec.statusUrl));
   void startClipEngine(paths);
+}
+
+// The running clip engine, so a folder change can restart it (the live engine is never touched).
+let clipHandle: EngineHandle | null = null;
+
+/** Stops the clip engine (if ours) and starts it again from the saved settings. */
+async function restartClipEngine(): Promise<void> {
+  const old = clipHandle;
+  clipHandle = null;
+  if (old) {
+    await old.stop();
+    const i = engines.indexOf(old);
+    if (i >= 0) engines.splice(i, 1);
+  }
+  engineStatuses.delete('clip');
+  await startClipEngine(appPaths());
+}
+
+type PickResult = { ok: true; path: string } | { ok: false; reason: 'cancelled' | 'missing' | 'no_clipeditor' | 'error'; message?: string };
+let picking = false;
+
+/** Settings, This PC: choose the ClipEditor folder. A wrong folder is refused with its reason and changes nothing. */
+async function pickClipFolder(): Promise<PickResult> {
+  if (picking) return { ok: false, reason: 'cancelled' };
+  picking = true;
+  try {
+    const file = settingsFile(app.getPath('userData'));
+    const current = readSettings(file).clipData;
+    const opts = { title: 'Choose the ClipEditor folder', properties: ['openDirectory' as const], ...(current ? { defaultPath: current } : {}) };
+    const picked = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    const path = picked.filePaths[0];
+    if (picked.canceled || !path) return { ok: false, reason: 'cancelled' };
+    const check = checkClipFolder(path, existsSync);
+    if (!check.ok) return check;
+    writeSettings(file, { clipData: path });
+    void restartClipEngine();
+    return { ok: true, path };
+  } catch (err) {
+    return { ok: false, reason: 'error', message: (err as Error).message };
+  } finally {
+    picking = false;
+  }
 }
 
 /** The clip engine needs the clipData setting and Python 3.12; without them it only shows why. The live engine never waits for it. */
@@ -77,7 +123,7 @@ async function startClipEngine(paths: AppPaths): Promise<void> {
       return;
     }
     const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local');
-    launchEngine(clipEngineSpec(paths, plan.python, { clipData: plan.clipData, localAppData }), () => engineOwner(CLIP_PORT, CLIP_IDENTITY_URL, clipCodeDir(paths)));
+    clipHandle = launchEngine(clipEngineSpec(paths, plan.python, { clipData: plan.clipData, localAppData }), () => engineOwner(CLIP_PORT, CLIP_IDENTITY_URL, clipCodeDir(paths)));
   } catch (err) {
     engineStatuses.set('clip', { name: 'clip', state: 'crashed', reason: (err as Error).message });
     sendEnginesStatus();
@@ -180,6 +226,8 @@ if (!acquireSingleInstance(app, showWindow)) {
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
     ipcMain.handle('engine:request', (_e, req: unknown) => proxyRequest(validated(req), { send: proxySend }));
     ipcMain.handle('engines:get', () => [...engineStatuses.values()]);
+    ipcMain.handle('settings:get', () => readSettings(settingsFile(app.getPath('userData'))));
+    ipcMain.handle('settings:pickClipFolder', () => pickClipFolder());
     win = createWindow(iconPath);
     startEngines();
     const updater = setupUpdates();

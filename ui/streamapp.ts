@@ -1,4 +1,5 @@
 import type { EngineStatusLike } from './engine-labels.ts';
+import type { PickResult } from './screens/settings-model.ts';
 
 export interface StreamAppApi {
   version(): Promise<string>;
@@ -6,6 +7,8 @@ export interface StreamAppApi {
   checkForUpdates(): Promise<void>;
   restartToUpdate(): Promise<{ installed: boolean; reason: string }>;
   onUpdateState(cb: (s: { state: string; error?: string; notes?: string }) => void): void;
+  settingsGet(): Promise<{ clipData?: string }>;
+  pickClipFolder(): Promise<PickResult>;
   enginesStatus(): Promise<EngineStatusLike[]>;
   onEnginesStatus(cb: (engines: EngineStatusLike[]) => void): void;
 }

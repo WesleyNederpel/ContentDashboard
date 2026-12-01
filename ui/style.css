@@ -273,3 +273,28 @@ button.home-card { cursor: pointer; }
 .library-player[hidden] { display: none; }
 .library-player img, .library-player video { max-width: 100%; max-height: 60vh; }
 .library-player audio { max-width: 100%; }
+
+/* Settings */
+.settings-screen { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.settings-box { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-sidebar); }
+.settings-box[hidden], .settings-cards[hidden] { display: none; }
+.settings-screen h2, .settings-screen h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.settings-screen p { margin: 6px 0; }
+.settings-screen .small-text { font-size: 12px; }
+.settings-screen .muted { color: var(--text-muted); }
+.settings-screen .errors { color: #e5534b; white-space: pre-wrap; }
+.settings-screen .state.ok { color: #3fb97a; }
+.settings-screen .state.bad { color: #e5534b; }
+.settings-screen .state.warn { color: #d9a441; }
+.settings-cards { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.settings-card { padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; margin-top: 12px; }
+.settings-cards .settings-card { margin-top: 0; }
+.settings-form { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+.settings-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.settings-screen .row-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.settings-screen details { margin: 6px 0; font-size: 13px; }
+.settings-screen details ol { margin: 6px 0; padding-left: 20px; }
+.settings-screen input[type="text"], .settings-screen input[type="password"] { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
+.settings-screen button { padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-active); color: var(--text); font: inherit; cursor: pointer; }
+.settings-screen button:disabled { opacity: 0.5; cursor: default; }
+.settings-screen .switch { flex-direction: row; font-size: inherit; }
