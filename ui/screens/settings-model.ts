@@ -1,3 +1,5 @@
+import type { DonoLinkInfo, DonoLinkState } from '../../engines/live/src/donolink/link.ts';
+import { donolinkDetail, donolinkDot, donolinkLabel, donolinkShowsKeyForm } from '../../engines/live/web/panel/model.ts';
 import { obj, str, type Obj } from './activity-model.ts';
 
 /** The clip engine's login pages; they open in the system browser (the shell hands only these URLs over). */
@@ -38,12 +40,26 @@ const SETUP: Record<KeyPlatform, string[]> = {
   discord: ['Create a bot at discord.com/developers, copy its token, and invite it to your server', 'Discord, Advanced, Developer Mode; right-click the review channel and your name, Copy ID', 'Paste the token, the channel ID and your user ID, Save, then switch it On (the bot runs on the processor PC and keeps the dashboard running in the background)'],
 };
 
-/** Which fields hold a saved value. The answers carry only flags, never values. */
+/**
+ * Which fields are known to hold a saved value. The answers carry only flags: `connected` covers the REQUIRED fields of
+ * the engine's credentials table (YouTube api_key + handle, Instagram access token, Twitch all three), `has_app` the app
+ * key/secret, YouTube's Google client counts once its login state is not "not set up". Anything else stays blank.
+ */
 function isSet(platform: KeyPlatform, name: string, s: Obj): boolean {
-  if (platform === 'discord') return name === 'token' ? s.has_token === true : name === 'channel_id' ? s.channel === true : s.user === true;
-  if (s.connected === true) return true; // connected = every required field is saved
-  // The app's own keys count once saved, even before the account is connected.
-  return s.has_app === true && (name === 'client_key' || name === 'client_secret' || name === 'app_secret') && platform !== 'youtube' && platform !== 'twitch';
+  const connected = s.connected === true;
+  const app = s.has_app === true;
+  switch (platform) {
+    case 'discord':
+      return name === 'token' ? s.has_token === true : name === 'channel_id' ? s.channel === true : s.user === true;
+    case 'twitch':
+      return connected;
+    case 'tiktok':
+      return app || connected;
+    case 'instagram':
+      return name === 'app_secret' ? app : name === 'token' ? connected : false;
+    case 'youtube':
+      return name === 'api_key' || name === 'handle' ? connected : str(s.analytics) !== '' && str(s.analytics) !== 'not set up';
+  }
 }
 
 const LOGIN_TEXT = (v: string): string => (v === 'needs login' ? 'log in again with Google' : v);
@@ -110,34 +126,24 @@ export function browserBody(on: boolean, tiktok: string, youtube: string): { on:
   return body;
 }
 
-export type DonoView = { label: string; tone: 'ok' | 'warn' | 'bad' | 'off'; showForm: boolean; canRemove: boolean };
+export type DonoView = { label: string; tone: 'ok' | 'warn' | 'bad' | 'off'; detail: string | null; showForm: boolean; canRemove: boolean };
 
-/** The DonoLink key row (live engine `/api/status`); the key itself is never shown, only the state. */
+/** The DonoLink key row (live engine `/api/status`); the key itself is never shown, only the state. Labels come from the live panel's own model. */
 export function donolinkView(state: string | undefined, info: unknown): DonoView {
+  if (!state) return { label: 'Unknown', tone: 'off', detail: null, showForm: false, canRemove: false };
   const i = obj(info);
-  const days = typeof i.daysLeft === 'number' ? i.daysLeft : null;
-  const scopes = Array.isArray(i.missingScopes) ? i.missingScopes.map(str) : [];
-  const s = state ?? '';
-  const needsKey = ['not_configured', 'invalid_key', 'missing_scopes', 'expiring'].includes(s);
-  const canRemove = s !== '' && s !== 'not_configured';
-  switch (s) {
-    case 'not_configured':
-      return { label: 'Not set up', tone: 'off', showForm: needsKey, canRemove };
-    case 'checking':
-      return { label: 'Checking', tone: 'warn', showForm: needsKey, canRemove };
-    case 'connected':
-      return { label: str(i.name) ? `Linked as ${str(i.name)}` : 'Linked', tone: 'ok', showForm: needsKey, canRemove };
-    case 'expiring':
-      return { label: days === null ? 'Key expires soon' : days <= 0 ? 'Key expires today' : `Key expires in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'warn', showForm: needsKey, canRemove };
-    case 'missing_scopes':
-      return { label: `Key is missing permissions: ${scopes.join(', ')}`, tone: 'bad', showForm: needsKey, canRemove };
-    case 'invalid_key':
-      return { label: 'Key invalid or expired', tone: 'bad', showForm: needsKey, canRemove };
-    case 'error':
-      return { label: 'DonoLink unreachable', tone: 'bad', showForm: needsKey, canRemove };
-    default:
-      return { label: 'Unknown', tone: 'off', showForm: false, canRemove: false };
-  }
+  const typed: DonoLinkInfo | null =
+    Object.keys(i).length === 0
+      ? null
+      : {
+          name: str(i.name) || null,
+          keyPrefix: str(i.keyPrefix) || null,
+          expiresAt: str(i.expiresAt) || null,
+          daysLeft: typeof i.daysLeft === 'number' ? i.daysLeft : null,
+          missingScopes: Array.isArray(i.missingScopes) ? i.missingScopes.map(str) : [],
+        };
+  const s = state as DonoLinkState;
+  return { label: donolinkLabel(s, typed), tone: donolinkDot(s), detail: donolinkDetail(typed), showForm: donolinkShowsKeyForm(s), canRemove: s !== 'not_configured' };
 }
 
 /** The answer of `settings:pickClipFolder`. */

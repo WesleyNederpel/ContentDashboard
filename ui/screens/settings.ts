@@ -5,7 +5,7 @@ import { createFeedback } from '../feedback.ts';
 import type { ScreenDef } from '../router.ts';
 import { streamApp, type StreamAppApi } from '../streamapp.ts';
 import { obj, type Obj } from './activity-model.ts';
-import { createPendingGuard } from './review-model.ts';
+import { createPendingGuard, reviewEngineMessage } from './review-model.ts';
 import { browserBody, clipFolderText, discordView, donolinkView, keyBody, keyForm, KEY_PLATFORMS, type KeyFormView, type KeyPlatform } from './settings-model.ts';
 
 const STATE_TEXT: Record<string, string> = {
@@ -18,6 +18,8 @@ const STATE_TEXT: Record<string, string> = {
 };
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** Engine unreachable (status 0) reads as "not running", like the live half. */
+const clipErr = (e: unknown): string => (e instanceof EngineError && e.status === 0 ? 'The clip engine is not running.' : errText(e));
 
 /** The Updates section (since Task 10). */
 function updatesSection(api: StreamAppApi): HTMLElement {
@@ -156,9 +158,14 @@ export const settingsScreen: ScreenDef = {
     });
     pcBox.append(el('h2', undefined, 'This PC'), el('p', 'muted small-text', 'ClipEditor folder (the data folder of the clip engine on this PC):'), folderText, pick, folderNote);
     const showFolder = (): void => {
-      void api.settingsGet().then((s) => {
-        folderText.textContent = s.clipData ?? 'Not set';
-      });
+      api
+        .settingsGet()
+        .then((s) => {
+          folderText.textContent = s.clipData ?? 'Not set';
+        })
+        .catch(() => {
+          folderText.textContent = 'Unknown';
+        });
     };
 
     // ------------------------------------------------------------ Keys, Discord, Browser posting
@@ -211,7 +218,7 @@ export const settingsScreen: ScreenDef = {
         setCard(keyForm('discord', discordData));
         renderDiscord(null);
       } catch (e) {
-        renderDiscord(errText(e));
+        renderDiscord(clipErr(e));
       }
     }
 
@@ -261,7 +268,7 @@ export const settingsScreen: ScreenDef = {
       try {
         bp = obj(obj(await clip.get<unknown>('/api/queue')).browser_posting);
       } catch (e) {
-        return void browserBox.append(el('p', 'errors', errText(e)));
+        return void browserBox.append(el('p', 'errors', clipErr(e)));
       }
       const on = el('input');
       on.type = 'checkbox';
@@ -308,7 +315,7 @@ export const settingsScreen: ScreenDef = {
         const dc = cards.get('discord');
         if (dc) clipKeys.append(dc);
       } else {
-        clipKeys.replaceChildren(el('p', 'errors', errText(settings.reason)));
+        clipKeys.replaceChildren(el('p', 'errors', clipErr(settings.reason)));
         cards.clear();
       }
     }
@@ -321,9 +328,8 @@ export const settingsScreen: ScreenDef = {
       if (error) return void donoBox.append(head, el('p', 'errors', error));
       const v = donolinkView(state, info);
       head.append(chip(v.label, v.tone));
-      const i = obj(info);
       donoBox.append(head);
-      if (typeof i.keyPrefix === 'string' && i.keyPrefix) donoBox.append(el('p', 'muted small-text', `Key ${i.keyPrefix}`));
+      if (v.detail) donoBox.append(el('p', 'muted small-text', v.detail));
       const run = async (fn: () => Promise<unknown>, done: string): Promise<void> => {
         if (!guard.begin('donolink')) return;
         try {
@@ -387,7 +393,8 @@ export const settingsScreen: ScreenDef = {
       const nowLive = l?.state === 'running';
       // The clip half says why it is unavailable; the folder picker above is the way out of "not configured".
       clipMsg.hidden = nowClip;
-      clipMsg.textContent = nowClip ? '' : `${c?.state === 'starting' ? 'The clip engine is starting.' : 'The clip engine is not running.'}${c?.reason ? ` ${c.reason}` : ''} Keys, Discord and Browser posting need it.`;
+      const why = reviewEngineMessage(engines);
+      clipMsg.textContent = why ? `${why} Keys, Discord and Browser posting need it.` : '';
       for (const part of clipParts) part.hidden = !nowClip;
       if (nowClip && !clipUp) void loadClip();
       if (!nowLive) {

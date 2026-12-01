@@ -29,17 +29,17 @@ test('missing, malformed or wrongly typed settings count as not set', () => {
 });
 
 test('writeSettings then readSettings round-trips and keeps unknown keys', () => {
-  withFile(JSON.stringify({ clipData: 'D:\Old', other: { a: 1 } }), (f) => {
-    writeSettings(f, { clipData: 'D:\New' });
-    assert.deepEqual(readSettings(f), { clipData: 'D:\New' });
-    assert.deepEqual(JSON.parse(readFileSync(f, 'utf8')), { clipData: 'D:\New', other: { a: 1 } });
+  withFile(JSON.stringify({ clipData: 'D:\\Old', other: { a: 1 } }), (f) => {
+    writeSettings(f, { clipData: 'D:\\New' });
+    assert.deepEqual(readSettings(f), { clipData: 'D:\\New' });
+    assert.deepEqual(JSON.parse(readFileSync(f, 'utf8')), { clipData: 'D:\\New', other: { a: 1 } });
   });
 });
 
 test('writeSettings creates the file and leaves no temp file behind', () => {
   withFile(null, (f) => {
-    writeSettings(f, { clipData: 'E:\Clip' });
-    assert.deepEqual(readSettings(f), { clipData: 'E:\Clip' });
+    writeSettings(f, { clipData: 'E:\\Clip' });
+    assert.deepEqual(readSettings(f), { clipData: 'E:\\Clip' });
     assert.equal(existsSync(f), true);
     assert.deepEqual(readdirSync(dirname(f)), ['settings.json']);
   });
@@ -47,15 +47,15 @@ test('writeSettings creates the file and leaves no temp file behind', () => {
 
 test('writeSettings over a malformed file starts fresh', () => {
   withFile('{not json', (f) => {
-    writeSettings(f, { clipData: 'E:\Clip' });
-    assert.deepEqual(readSettings(f), { clipData: 'E:\Clip' });
+    writeSettings(f, { clipData: 'E:\\Clip' });
+    assert.deepEqual(readSettings(f), { clipData: 'E:\\Clip' });
   });
 });
 
 test('a crash between the write and the rename leaves the old file', () => {
-  withFile(JSON.stringify({ clipData: 'D:\Old' }), (f) => {
-    assert.throws(() => writeSettings(f, { clipData: 'D:\New' }, { rename: () => { throw new Error('crash'); } }), /crash/);
-    assert.deepEqual(readSettings(f), { clipData: 'D:\Old' });
+  withFile(JSON.stringify({ clipData: 'D:\\Old' }), (f) => {
+    assert.throws(() => writeSettings(f, { clipData: 'D:\\New' }, { rename: () => { throw new Error('crash'); } }), /crash/);
+    assert.deepEqual(readSettings(f), { clipData: 'D:\\Old' });
     assert.deepEqual(readdirSync(dirname(f)), ['settings.json']);
   });
 });

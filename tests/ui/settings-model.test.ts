@@ -47,6 +47,15 @@ test('a set field says "saved" in its placeholder, an unset one is blank', () =>
   assert.ok(tt.fields.every((f) => f.placeholder === 'saved'));
 });
 
+test('saved placeholders only on fields known to be set (youtube, instagram)', () => {
+  const ph = (p: Parameters<typeof keyForm>[0], st: object) => Object.fromEntries(keyForm(p, st).fields.map((f) => [f.name, f.placeholder]));
+  assert.deepEqual(ph('youtube', { connected: true, analytics: 'not set up' }), { api_key: 'saved', handle: 'saved', client_id: '', client_secret: '' });
+  assert.deepEqual(ph('youtube', { connected: true, analytics: 'needs login' }), { api_key: 'saved', handle: 'saved', client_id: 'saved', client_secret: 'saved' });
+  assert.deepEqual(ph('youtube', { connected: false, analytics: 'not set up' }), { api_key: '', handle: '', client_id: '', client_secret: '' });
+  assert.deepEqual(ph('instagram', { connected: true, has_app: true }), { app_secret: 'saved', token: 'saved', account_id: '' });
+  assert.deepEqual(ph('instagram', { connected: false, has_app: false }), { app_secret: '', token: '', account_id: '' });
+});
+
 test('login buttons: TikTok needs the app saved, YouTube needs the Google client', () => {
   assert.equal(keyForm('tiktok', { has_app: true }).login?.enabled, true);
   assert.equal(keyForm('tiktok', {}).login?.enabled, false);
@@ -88,7 +97,7 @@ test('browserBody: on flag plus only the filled handles', () => {
 });
 
 test('donolinkView: label, tone, key form and remove by state', () => {
-  assert.deepEqual(donolinkView('not_configured', null), { label: 'Not set up', tone: 'off', showForm: true, canRemove: false });
+  assert.deepEqual(donolinkView('not_configured', null), { label: 'Not set up', tone: 'off', detail: null, showForm: true, canRemove: false });
   const ok = donolinkView('connected', { name: 'Wes' });
   assert.equal(ok.label, 'Linked as Wes');
   assert.equal(ok.tone, 'ok');
@@ -98,6 +107,9 @@ test('donolinkView: label, tone, key form and remove by state', () => {
   assert.equal(donolinkView('missing_scopes', { missingScopes: ['a', 'b'] }).label, 'Key is missing permissions: a, b');
   assert.equal(donolinkView('expiring', { daysLeft: 1 }).label, 'Key expires in 1 day');
   assert.equal(donolinkView(undefined, null).label, 'Unknown');
+  // key prefix and expiry date come from the live panel's model
+  assert.match(donolinkView('connected', { name: 'Wes', keyPrefix: 'dl_ab…', expiresAt: '2026-12-06T12:00:00Z' }).detail ?? '', /^Key dl_ab… expires on 6 dec 2026$/);
+  assert.equal(donolinkView('connected', { keyPrefix: 'dl_ab…' }).detail, 'Key dl_ab…');
 });
 
 test('clipFolderText maps the folder check reasons', () => {

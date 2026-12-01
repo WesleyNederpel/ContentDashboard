@@ -13,6 +13,7 @@ import { clipProbe, liveProbe } from './probes.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
 import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
+import { createSerialQueue } from './serial-queue.ts';
 import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
 import { proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
@@ -66,14 +67,18 @@ function startEngines(): void {
   const paths = appPaths();
   const spec = liveEngineSpec(paths);
   launchEngine(spec, () => portOwner(spec.port, spec.statusUrl));
-  void startClipEngine(paths);
+  void clipQueue.run(() => startClipEngine(paths));
 }
 
 // The running clip engine, so a folder change can restart it (the live engine is never touched).
 let clipHandle: EngineHandle | null = null;
 
+// Start and restart of the clip engine run one at a time: a second folder change during a stop or a Python lookup waits its turn
+// (else both would start an engine on port 8765).
+const clipQueue = createSerialQueue((err) => console.error('[engine:clip] restart failed', err));
+
 /** Stops the clip engine (if ours) and starts it again from the saved settings. */
-async function restartClipEngine(): Promise<void> {
+async function doRestartClipEngine(): Promise<void> {
   const old = clipHandle;
   clipHandle = null;
   if (old) {
@@ -102,7 +107,7 @@ async function pickClipFolder(): Promise<PickResult> {
     const check = checkClipFolder(path, existsSync);
     if (!check.ok) return check;
     writeSettings(file, { clipData: path });
-    void restartClipEngine();
+    void clipQueue.run(doRestartClipEngine);
     return { ok: true, path };
   } catch (err) {
     return { ok: false, reason: 'error', message: (err as Error).message };
