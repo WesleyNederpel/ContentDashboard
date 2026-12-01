@@ -108,6 +108,7 @@ class Queue(unittest.TestCase):
         tue = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)   # Tuesday 09:00 Dutch
         q["trial_batch"].update(on=True, next_at=postqueue.iso(tue))
         postqueue.save(q, self.dir / "data")
+        self.app.now = lambda: tue.timestamp() - 3600   # an hour before next_at, whatever today's date is
         _, data = self.request("GET", "/api/queue")
         tb = data["trial_batch"]
         self.assertEqual(tb["left"], 6)

@@ -1074,7 +1074,12 @@ class SettingsRoutes:
             if bot is not None and bot.stopping():   # the old client has not ended yet: never two at once
                 return self.send_error_json(409, "Discord is still stopping; try again in a minute.")
             try:   # first: a failure here leaves "on" unsaved, so the dashboard still exits and nothing half-runs
-                self.app.write_startup()
+                if self.app.engine:
+                    # The Stream App starts this engine at login; a --background shortcut would start a second
+                    # server without CLIPEDITOR_DATA. Never write it here, and remove one left from before.
+                    self.app.remove_startup()
+                else:
+                    self.app.write_startup()
             except Exception as e:  # noqa: BLE001 - powershell missing, a bad folder, a failed shortcut
                 return self.send_error_json(409, f"Could not create the startup shortcut: {e}")
             credentials.put("discord", on=True)
@@ -1846,7 +1851,7 @@ class QueueRoutes:
         tb, left = q["trial_batch"], len(postqueue.batch_left(q))
         ends = None
         if left and tb.get("next_at") and tb.get("slots"):
-            t = time.time() if now is None else now
+            t = self.app.now() if now is None else now   # the app's clock: tests set it
             start = tb["next_at"]
             if postqueue.parse(start).timestamp() < t:   # a missed slot is never made up: the next one, unjittered
                 start = postqueue._batch_next({**tb, "jitter_min": 0, "last_at": None}, t, lambda: 0.5)

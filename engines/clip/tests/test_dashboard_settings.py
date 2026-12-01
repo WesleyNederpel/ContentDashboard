@@ -275,6 +275,18 @@ class DiscordSettings(unittest.TestCase):
         self.assertFalse(credentials.get("discord").get("on"))
         self.assertEqual(bot.calls, [])
 
+    def test_discord_on_in_engine_mode_writes_no_login_shortcut(self):
+        # Inside the Stream App the app starts the engine at login; a --background shortcut would start a second
+        # server without CLIPEDITOR_DATA. So engine mode never writes it and removes a stale one.
+        self.saved()
+        self.app.engine = True
+        self.app.discord = bot = FakeBot()
+        resp, _ = self.request("POST", "/api/discord", {"on": True})
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(self.startup, ["remove"])
+        self.assertTrue(credentials.get("discord")["on"])
+        self.assertEqual(bot.calls, ["start"])
+
     def test_discord_off_shortcut_failure_still_turns_off(self):
         self.saved()
         credentials.put("discord", on=True)
