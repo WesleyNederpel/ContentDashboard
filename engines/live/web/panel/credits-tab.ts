@@ -1,8 +1,8 @@
-import { FIELD_LABELS, type CreditsSettings, type SectionSetting } from '../../src/domain/settings.ts';
+import type { CreditsSettings, SectionSetting } from '../../src/domain/settings.ts';
 import type { DonoLinkState } from '../../src/donolink/link.ts';
-import { getJson } from './api.ts';
+import { getJson, UNREACHABLE } from './api.ts';
 import { el, field, saveControls } from './form.ts';
-import { donationsNote, moveItem, parseExcluded, sectionLabel } from './model.ts';
+import { donationsNote, fieldLabel, moveItem, parseExcluded, sectionLabel } from './model.ts';
 
 function textInput(value: string, onInput: (v: string) => void, max: number): HTMLInputElement {
   const i = el('input');
@@ -14,12 +14,12 @@ function textInput(value: string, onInput: (v: string) => void, max: number): HT
 }
 
 /**
- * The Credits tab. Settings are loaded each time the tab is shown (so the Vormgeving tab's saved
+ * The Credits tab. Settings are loaded each time the tab is shown (so the Style tab's saved
  * changes are never overwritten), and the full settings object is sent back on save.
  */
 export function showCredits(root: HTMLElement, token: number, current: () => number): void {
   const live = (): boolean => token === current();
-  root.replaceChildren(el('h2', undefined, 'Credits'), el('p', 'muted', 'Laden...'));
+  root.replaceChildren(el('h2', undefined, 'Credits'), el('p', 'muted', 'Loading...'));
 
   void (async () => {
     let loaded: CreditsSettings;
@@ -29,7 +29,7 @@ export function showCredits(root: HTMLElement, token: number, current: () => num
       if (!live()) return;
       root.replaceChildren(
         el('h2', undefined, 'Credits'),
-        el('p', 'error', e instanceof Error ? e.message : 'De app is niet bereikbaar.'),
+        el('p', 'error', e instanceof Error ? e.message : UNREACHABLE),
       );
       return;
     }
@@ -66,12 +66,12 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
     row.setAttribute('role', 'group');
     row.setAttribute(
       'aria-label',
-      `${sectionLabel(s.key)}, plek ${index + 1} van ${sections.length}. Alt plus pijltje omhoog of omlaag verplaatst.`,
+      `${sectionLabel(s.key)}, position ${index + 1} of ${sections.length}. Alt plus arrow up or down moves it.`,
     );
 
     const handle = el('span', 'handle', '⋮⋮');
     handle.draggable = true;
-    handle.title = 'Sleep om te verplaatsen';
+    handle.title = 'Drag to move';
     handle.addEventListener('dragstart', (e) => {
       dragFrom = index;
       if (e.dataTransfer) {
@@ -115,9 +115,9 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
     enabled.addEventListener('change', () => {
       s.enabled = enabled.checked;
     });
-    const enabledField = field('aan', enabled, 'field inline');
+    const enabledField = field('on', enabled, 'field inline');
 
-    // Nieuwe volgers shows everyone, so it has no Aantal field; an empty placeholder keeps the Titel input aligned.
+    // New followers shows everyone, so it has no Count field; an empty placeholder keeps the Title input aligned.
     let limitField: HTMLElement;
     if (s.key === 'followers') {
       limitField = el('div', 'field narrow');
@@ -132,11 +132,11 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
       limit.addEventListener('input', () => {
         s.limit = limit.value === '' ? Number.NaN : Number(limit.value);
       });
-      limitField = field('Aantal', limit, 'field narrow', sectionLabel(s.key));
+      limitField = field('Count', limit, 'field narrow', sectionLabel(s.key));
     }
 
     const title = textInput(s.title, (v) => { s.title = v; }, 60);
-    const titleField = field('Titel', title, 'field grow', sectionLabel(s.key));
+    const titleField = field('Title', title, 'field grow', sectionLabel(s.key));
 
     row.append(handle, name, enabledField, limitField, titleField);
     const note = s.key === 'donations' ? donationsNote(donolink) : null;
@@ -151,10 +151,10 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
 
   const texts = el('div', 'text-grid');
   texts.append(
-    field(FIELD_LABELS.openingTitle, textInput(text.openingTitle, (v) => { text.openingTitle = v; }, 60)),
-    field(FIELD_LABELS.openingSubtitle, textInput(text.openingSubtitle, (v) => { text.openingSubtitle = v; }, 80)),
-    field(FIELD_LABELS.closingTitle, textInput(text.closingTitle, (v) => { text.closingTitle = v; }, 60)),
-    field(FIELD_LABELS.closingSubtitle, textInput(text.closingSubtitle, (v) => { text.closingSubtitle = v; }, 80)),
+    field(fieldLabel('openingTitle'), textInput(text.openingTitle, (v) => { text.openingTitle = v; }, 60)),
+    field(fieldLabel('openingSubtitle'), textInput(text.openingSubtitle, (v) => { text.openingSubtitle = v; }, 80)),
+    field(fieldLabel('closingTitle'), textInput(text.closingTitle, (v) => { text.closingTitle = v; }, 60)),
+    field(fieldLabel('closingSubtitle'), textInput(text.closingSubtitle, (v) => { text.closingSubtitle = v; }, 80)),
   );
 
   const gifted = el('input');
@@ -163,7 +163,7 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
   gifted.addEventListener('change', () => {
     includeGifted = gifted.checked;
   });
-  const giftedField = field(FIELD_LABELS.includeGiftedInSubs, gifted, 'field inline');
+  const giftedField = field(fieldLabel('includeGiftedInSubs'), gifted, 'field inline');
 
   const excluded = el('textarea');
   excluded.rows = 5;
@@ -171,8 +171,8 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
   excluded.addEventListener('input', () => {
     excludedText = excluded.value;
   });
-  const excludedField = field(FIELD_LABELS.extraExcluded, excluded);
-  excludedField.append(el('p', 'hint', 'Een account per regel. Bekende bots zijn al uitgesloten.'));
+  const excludedField = field(fieldLabel('extraExcluded'), excluded);
+  excludedField.append(el('p', 'hint', 'One account per line. Known bots are already excluded.'));
 
   const { errors, ok, save } = saveControls(
     () => ({
@@ -190,12 +190,12 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean, 
 
   root.replaceChildren(
     el('h2', undefined, 'Credits'),
-    el('h3', undefined, 'Secties'),
-    el('p', 'muted', 'Sleep een sectie of gebruik Alt plus pijltje omhoog of omlaag om de volgorde te wijzigen.'),
+    el('h3', undefined, 'Sections'),
+    el('p', 'muted', 'Drag a section, or use Alt plus arrow up or down, to change the order.'),
     list,
-    el('h3', undefined, 'Teksten'),
+    el('h3', undefined, 'Texts'),
     texts,
-    el('h3', undefined, 'Lijsten'),
+    el('h3', undefined, 'Lists'),
     giftedField,
     excludedField,
     errors,

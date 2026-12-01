@@ -54,10 +54,12 @@ export function createEngineClients(call: EngineRequestFn): { clip: Client; live
       }
     }
     const res = await call({ engine: 'live', method, path, body });
-    return new Response(res.status === 204 ? null : JSON.stringify(res.data ?? null), {
-      status: res.status === 0 ? 503 : res.status,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const status = res.status === 0 ? 503 : res.status;
+    // A Response with a body is a RangeError for these statuses.
+    if (status === 204 || status === 205 || status === 304) return new Response(null, { status });
+    // An unreachable engine has no data, only an error text the caller still needs.
+    const payload = res.data === null || res.data === undefined ? (res.error ? { error: res.error } : null) : res.data;
+    return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
   return { clip, live, liveFetch };
 }

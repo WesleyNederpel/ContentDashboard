@@ -28,3 +28,19 @@ test('clip.get returns data and throws EngineError on failure', async () => {
   const bad = createEngineClients(async () => ({ ok: false, status: 0, data: null, error: 'unreachable' }));
   await assert.rejects(bad.clip.post('/api/a', {}), (e: unknown) => e instanceof EngineError && e.status === 0 && e.message === 'unreachable');
 });
+
+test('liveFetch builds a Response for null-body statuses without throwing', async () => {
+  for (const status of [204, 205, 304]) {
+    const { liveFetch } = createEngineClients(async () => ({ ok: true, status, data: { ignored: true } }));
+    const res = await liveFetch('/api/x', { method: 'DELETE' });
+    assert.equal(res.status, status);
+    assert.equal(await res.text(), '');
+  }
+});
+
+test('liveFetch keeps the error text of an unreachable engine in the body', async () => {
+  const { liveFetch } = createEngineClients(async () => ({ ok: false, status: 0, data: null, error: 'unreachable' }));
+  const res = await liveFetch('/api/status');
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: 'unreachable' });
+});

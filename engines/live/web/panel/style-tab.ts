@@ -1,7 +1,8 @@
-import { FIELD_LABELS, type CreditsSettings } from '../../src/domain/settings.ts';
+import type { CreditsSettings } from '../../src/domain/settings.ts';
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
-import { getJson, sendJson } from './api.ts';
+import { getJson, sendJson, UNREACHABLE } from './api.ts';
 import { el, errorMessages, field, saveControls } from './form.ts';
+import { fieldLabel } from './model.ts';
 import { mountPreview } from './preview.ts';
 
 const DEBOUNCE_MS = 300;
@@ -17,14 +18,14 @@ function slider(min: number, max: number, step: number, value: number): HTMLInpu
 }
 
 /**
- * The Vormgeving tab. Settings are loaded each time the tab is shown; only the style fields are
+ * The Style tab. Settings are loaded each time the tab is shown; only the style fields are
  * changed and the full settings object is sent back on save. Every change (debounced) fetches a
  * test payload for the draft from /api/preview and plays it in the preview; nothing is saved
- * until Opslaan.
+ * until Save.
  */
 export function showStyle(root: HTMLElement, token: number, current: () => number): void {
   const live = (): boolean => token === current();
-  root.replaceChildren(el('h2', undefined, 'Vormgeving'), el('p', 'muted', 'Laden...'));
+  root.replaceChildren(el('h2', undefined, 'Style'), el('p', 'muted', 'Loading...'));
 
   void (async () => {
     let loaded: CreditsSettings;
@@ -33,8 +34,8 @@ export function showStyle(root: HTMLElement, token: number, current: () => numbe
     } catch (e) {
       if (!live()) return;
       root.replaceChildren(
-        el('h2', undefined, 'Vormgeving'),
-        el('p', 'error', e instanceof Error ? e.message : 'De app is niet bereikbaar.'),
+        el('h2', undefined, 'Style'),
+        el('p', 'error', e instanceof Error ? e.message : UNREACHABLE),
       );
       return;
     }
@@ -78,7 +79,7 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
       }
     } catch (e) {
       if (my !== requestId || !live()) return;
-      previewErrors.replaceChildren(el('li', undefined, e instanceof Error ? e.message : 'De app is niet bereikbaar.'));
+      previewErrors.replaceChildren(el('li', undefined, e instanceof Error ? e.message : UNREACHABLE));
       previewErrors.hidden = false;
     }
   }
@@ -110,7 +111,7 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
   });
 
   const side = el('select');
-  for (const [value, label] of [['right', 'Rechts'], ['left', 'Links']] as const) {
+  for (const [value, label] of [['right', 'Right'], ['left', 'Left']] as const) {
     const o = el('option', undefined, label);
     o.value = value;
     side.append(o);
@@ -123,15 +124,15 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
 
   const controls = el('div', 'style-controls');
   controls.append(
-    field(FIELD_LABELS.accent, accent),
-    sliderField(FIELD_LABELS.speedPxPerSec, slider(10, 200, 5, draft.speedPxPerSec), (n) => `${n} px/s`, (n) => { draft.speedPxPerSec = n; }),
-    sliderField(FIELD_LABELS.widthPct, slider(20, 60, 1, draft.widthPct), (n) => `${n} %`, (n) => { draft.widthPct = n; }),
-    field(FIELD_LABELS.side, side),
-    sliderField(FIELD_LABELS.backdropOpacity, slider(0, 100, 1, Math.round(draft.backdropOpacity * 100)), (n) => `${n} %`, (n) => { draft.backdropOpacity = n / 100; }),
-    sliderField(FIELD_LABELS.sectionGapPx, slider(40, 300, 5, draft.sectionGapPx), (n) => `${n} px`, (n) => { draft.sectionGapPx = n; }),
+    field(fieldLabel('accent'), accent),
+    sliderField(fieldLabel('speedPxPerSec'), slider(10, 200, 5, draft.speedPxPerSec), (n) => `${n} px/s`, (n) => { draft.speedPxPerSec = n; }),
+    sliderField(fieldLabel('widthPct'), slider(20, 60, 1, draft.widthPct), (n) => `${n} %`, (n) => { draft.widthPct = n; }),
+    field(fieldLabel('side'), side),
+    sliderField(fieldLabel('backdropOpacity'), slider(0, 100, 1, Math.round(draft.backdropOpacity * 100)), (n) => `${n} %`, (n) => { draft.backdropOpacity = n / 100; }),
+    sliderField(fieldLabel('sectionGapPx'), slider(40, 300, 5, draft.sectionGapPx), (n) => `${n} px`, (n) => { draft.sectionGapPx = n; }),
   );
 
-  const replay = el('button', 'button secondary', 'Opnieuw afspelen');
+  const replay = el('button', 'button secondary', 'Replay');
   replay.type = 'button';
   replay.addEventListener('click', () => {
     if (lastPayload) preview.play(lastPayload);
@@ -147,8 +148,8 @@ function build(root: HTMLElement, loaded: CreditsSettings, live: () => boolean):
   );
 
   root.replaceChildren(
-    el('h2', undefined, 'Vormgeving'),
-    el('p', 'muted', 'Het voorbeeld past zich direct aan. Er wordt niets bewaard tot je op Opslaan klikt.'),
+    el('h2', undefined, 'Style'),
+    el('p', 'muted', 'The preview updates right away. Nothing is saved until you click Save.'),
     previewBox,
     previewErrors,
     replay,

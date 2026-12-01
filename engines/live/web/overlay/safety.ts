@@ -18,6 +18,14 @@ export function decidePlay(sourceActive: boolean, obs: { streaming: boolean } | 
   return { ok: true };
 }
 
+/**
+ * Who may drive the preview iframe: the panel on the same origin (/paneel), or the app's Live screen,
+ * whose file:// page posts with origin 'null' and is this frame's parent. Never any other frame.
+ */
+export function acceptsPreview(origin: string, isParent: boolean, ownOrigin: string): boolean {
+  return origin === ownOrigin || (origin === 'null' && isParent);
+}
+
 /** The panel preview only works outside OBS: inside OBS a preview=1 source behaves as a normal overlay. */
 export function previewAllowed(search: string, hasObsStudio: boolean): boolean {
   return !hasObsStudio && new URLSearchParams(search).get('preview') === '1';

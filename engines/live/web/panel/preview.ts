@@ -1,5 +1,6 @@
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import { OVERLAY_HEIGHT, OVERLAY_WIDTH, previewScale } from './model.ts';
+import { apiUrl } from './api.ts';
 import { el } from './form.ts';
 
 /**
@@ -13,8 +14,8 @@ export function mountPreview(container: HTMLElement): { play(payload: CreditsPay
   stage.append(el('span', 'preview-cam', 'webcam'));
 
   const frame = el('iframe', 'preview-frame');
-  frame.src = '/overlay?preview=1';
-  frame.title = 'Voorbeeld van de credits';
+  frame.src = apiUrl('/overlay?preview=1');
+  frame.title = 'Credits preview';
   frame.tabIndex = -1;
   frame.width = String(OVERLAY_WIDTH);
   frame.height = String(OVERLAY_HEIGHT);
@@ -38,8 +39,10 @@ export function mountPreview(container: HTMLElement): { play(payload: CreditsPay
 
   let loaded = false;
   let pending: CreditsPayload | null = null;
+  // The frame may live on another origin than the page (the app's file:// screen), so target the frame's own.
+  const targetOrigin = new URL(frame.src).origin;
   const post = (payload: CreditsPayload): void => {
-    frame.contentWindow?.postMessage({ type: 'previewPlay', payload }, location.origin);
+    frame.contentWindow?.postMessage({ type: 'previewPlay', payload }, targetOrigin);
   };
   frame.addEventListener('load', () => {
     loaded = true;

@@ -1,13 +1,13 @@
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import type { PlayFailure } from '../../src/server/play.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
-import { getJson, sendJson } from './api.ts';
+import { getJson, sendJson, UNREACHABLE } from './api.ts';
 import { el } from './form.ts';
 import { playMessage } from './model.ts';
 import { mountPreview } from './preview.ts';
 
 /**
- * The Testen tab: a preview with the saved settings and test data, fresh test data, and playing
+ * The Test tab: a preview with the saved settings and test data, fresh test data, and playing
  * the test credits in OBS. The disabled button is only a convenience: the server refuses test
  * play on its own while a real session is open.
  */
@@ -18,15 +18,15 @@ export function showTest(root: HTMLElement, token: number, current: () => number
   const preview = mountPreview(previewBox);
   const previewError = el('p', 'error');
   previewError.hidden = true;
-  const replay = el('button', 'button secondary', 'Opnieuw afspelen');
+  const replay = el('button', 'button secondary', 'Replay');
   replay.type = 'button';
-  const fresh = el('button', 'button secondary', 'Nieuwe testgegevens');
+  const fresh = el('button', 'button secondary', 'New test data');
   fresh.type = 'button';
-  const playBtn = el('button', 'button', 'Speel af in OBS');
+  const playBtn = el('button', 'button', 'Play in OBS');
   playBtn.type = 'button';
-  const blocked = el('p', 'muted', 'Uitgeschakeld tijdens een stream.');
+  const blocked = el('p', 'muted', 'Disabled during a stream.');
   blocked.hidden = true;
-  const hint = el('p', 'muted', 'Werkt alleen als de scene Ending nu live in Program staat en OBS niet streamt.');
+  const hint = el('p', 'muted', 'Only works while the Ending scene is live in Program and OBS is not streaming.');
   const result = el('p');
   result.hidden = true;
 
@@ -49,11 +49,11 @@ export function showTest(root: HTMLElement, token: number, current: () => number
         preview.play(lastPayload);
       } else {
         const data = res.data as { error?: string } | null;
-        showPreviewError(data?.error ?? 'Het voorbeeld kon niet worden geladen.');
+        showPreviewError(data?.error ?? 'The preview could not be loaded.');
       }
     } catch (e) {
       if (my !== requestId || !live()) return;
-      showPreviewError(e instanceof Error ? e.message : 'De app is niet bereikbaar.');
+      showPreviewError(e instanceof Error ? e.message : UNREACHABLE);
     }
   }
 
@@ -80,9 +80,9 @@ export function showTest(root: HTMLElement, token: number, current: () => number
         const res = await sendJson<unknown>('POST', '/api/test/data', {});
         if (!live()) return;
         if (res.status === 201) await refresh();
-        else showPreviewError('Nieuwe testgegevens maken is mislukt.');
+        else showPreviewError('Creating new test data failed.');
       } catch (e) {
-        if (live()) showPreviewError(e instanceof Error ? e.message : 'De app is niet bereikbaar.');
+        if (live()) showPreviewError(e instanceof Error ? e.message : UNREACHABLE);
       } finally {
         fresh.disabled = false;
       }
@@ -102,7 +102,7 @@ export function showTest(root: HTMLElement, token: number, current: () => number
         result.className = ok ? 'muted' : 'error';
       } catch (e) {
         if (!live()) return;
-        result.textContent = e instanceof Error ? e.message : 'De app is niet bereikbaar.';
+        result.textContent = e instanceof Error ? e.message : UNREACHABLE;
         result.className = 'error';
       }
       result.hidden = false;
@@ -112,8 +112,8 @@ export function showTest(root: HTMLElement, token: number, current: () => number
   });
 
   root.replaceChildren(
-    el('h2', undefined, 'Testen'),
-    el('p', 'muted', 'Het voorbeeld gebruikt je opgeslagen instellingen met testgegevens. Testgegevens komen nooit in je echte credits.'),
+    el('h2', undefined, 'Test'),
+    el('p', 'muted', 'The preview uses your saved settings with test data. Test data never ends up in your real credits.'),
     previewBox,
     previewError,
     replay,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLabel, donolinkDetail, donolinkShowsKeyForm, donolinkDot, donolinkLabel, donationsNote, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel } from '../../web/panel/model.ts';
+import { connectLabel, donolinkDetail, donolinkShowsKeyForm, donolinkDot, donolinkLabel, donationsNote, formatDate, formatDateTime, moveItem, originLabel, playMessage, parseExcluded, sessionLine, previewScale, sectionLabel, tabFromHash, twitchDetail, twitchLabel, youtubeLabel, TABS, TAB_LABELS, fieldLabel } from '../../web/panel/model.ts';
 import { ApiError, getJson, sendJson } from '../../web/panel/api.ts';
 import type { SectionKey } from '../../src/domain/settings.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
@@ -11,25 +11,25 @@ import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
 const TWITCH: AppStatus['twitch'][] = ['connected', 'connecting', 'needs_login', 'not_configured', 'error'];
 const YOUTUBE: AppStatus['youtube'][] = ['connected', 'idle', 'needs_login', 'not_configured', 'error'];
 
-test('every Twitch and YouTube status has a Dutch label without — or –', () => {
+test('every Twitch and YouTube status has an English label without — or –', () => {
   for (const s of TWITCH) assert.match(twitchLabel(s), /^[^—–]+$/, s);
   for (const s of YOUTUBE) assert.match(youtubeLabel(s), /^[^—–]+$/, s);
-  assert.equal(twitchLabel('connected'), 'Verbonden');
-  assert.equal(twitchLabel('connecting'), 'Verbinden...');
-  assert.equal(twitchLabel('needs_login'), 'Opnieuw koppelen nodig');
-  assert.equal(twitchLabel('not_configured'), 'Niet ingesteld');
-  assert.equal(twitchLabel('error'), 'Fout (zie logs)');
-  assert.equal(youtubeLabel('connected'), 'Live chat verbonden');
-  assert.equal(youtubeLabel('idle'), 'Gekoppeld, niet live');
-  assert.equal(youtubeLabel('needs_login'), 'Opnieuw koppelen nodig');
-  assert.equal(youtubeLabel('not_configured'), 'Niet ingesteld');
-  assert.equal(youtubeLabel('error'), 'Fout (zie logs)');
+  assert.equal(twitchLabel('connected'), 'Connected');
+  assert.equal(twitchLabel('connecting'), 'Connecting...');
+  assert.equal(twitchLabel('needs_login'), 'Needs reconnecting');
+  assert.equal(twitchLabel('not_configured'), 'Not set up');
+  assert.equal(twitchLabel('error'), 'Error (see logs)');
+  assert.equal(youtubeLabel('connected'), 'Live chat connected');
+  assert.equal(youtubeLabel('idle'), 'Linked, not live');
+  assert.equal(youtubeLabel('needs_login'), 'Needs reconnecting');
+  assert.equal(youtubeLabel('not_configured'), 'Not set up');
+  assert.equal(youtubeLabel('error'), 'Error (see logs)');
 });
 
 test('connectLabel', () => {
-  assert.equal(connectLabel('not_configured'), 'Koppelen');
-  assert.equal(connectLabel('needs_login'), 'Koppelen');
-  for (const s of ['connected', 'connecting', 'idle', 'error'] as const) assert.equal(connectLabel(s), 'Opnieuw koppelen');
+  assert.equal(connectLabel('not_configured'), 'Connect');
+  assert.equal(connectLabel('needs_login'), 'Connect');
+  for (const s of ['connected', 'connecting', 'idle', 'error'] as const) assert.equal(connectLabel(s), 'Reconnect');
 });
 
 test('formatDateTime gives Dutch weekday and month in Amsterdam time', () => {
@@ -48,8 +48,8 @@ test('getJson parses JSON and throws ApiError when the app is unreachable', asyn
   const down = (async () => {
     throw new TypeError('fetch failed');
   }) as typeof fetch;
-  await assert.rejects(getJson('/api/status', down), (e: unknown) => e instanceof ApiError && e.message === 'De app is niet bereikbaar.');
-  await assert.rejects(sendJson('PUT', '/api/settings', {}, down), (e: unknown) => e instanceof ApiError && e.message === 'De app is niet bereikbaar.');
+  await assert.rejects(getJson('/api/status', down), (e: unknown) => e instanceof ApiError && e.message === 'The live engine is not reachable.');
+  await assert.rejects(sendJson('PUT', '/api/settings', {}, down), (e: unknown) => e instanceof ApiError && e.message === 'The live engine is not reachable.');
 });
 
 test('sendJson sends a JSON body and returns status and data', async () => {
@@ -116,14 +116,14 @@ test('parseExcluded normalizes @Name, commas, spaces and duplicates', () => {
 test('sectionLabel covers every SectionKey', () => {
   const keys: SectionKey[] = ['chatters', 'subs', 'giftsubs', 'bits', 'donations', 'followers'];
   assert.deepEqual(keys.map(sectionLabel), [
-    'Actiefste chatters', 'Nieuwste Subs', 'Giftsub-supporters', 'Bits-donateurs', 'Donateurs (DonoLink)', 'Nieuwe volgers',
+    'Most active chatters', 'Newest subs', 'Gift sub supporters', 'Bit donors', 'Donors (DonoLink)', 'New followers',
   ]);
 });
 
 test('twitchDetail adds the re-link hint only when connected without the followers scope', () => {
-  assert.equal(twitchDetail('wesleynederpel', 'connected', false), 'Ingelogd als wesleynederpel. Opnieuw koppelen nodig voor Nieuwe volgers.');
-  assert.equal(twitchDetail('wesleynederpel', 'connected', true), 'Ingelogd als wesleynederpel');
-  assert.equal(twitchDetail('wesleynederpel', 'needs_login', false), 'Ingelogd als wesleynederpel');
+  assert.equal(twitchDetail('wesleynederpel', 'connected', false), 'Logged in as wesleynederpel. Reconnect to get New followers.');
+  assert.equal(twitchDetail('wesleynederpel', 'connected', true), 'Logged in as wesleynederpel');
+  assert.equal(twitchDetail('wesleynederpel', 'needs_login', false), 'Logged in as wesleynederpel');
   assert.equal(twitchDetail(null, 'needs_login', false), null);
 });
 
@@ -137,7 +137,7 @@ test('previewScale scales the 1920 wide overlay to the container and never goes 
 
 test('originLabel covers every origin', () => {
   const origins: SessionOrigin[] = ['stream_online', 'implicit', 'manual', 'test'];
-  assert.deepEqual(origins.map(originLabel), ['Stream', 'Automatisch (vóór live)', 'Handmatig', 'Test']);
+  assert.deepEqual(origins.map(originLabel), ['Stream', 'Automatic (before live)', 'Manual', 'Test']);
 });
 
 test('sessionLine formats closed and open sessions with nl-NL numbers and no — or –', () => {
@@ -155,18 +155,18 @@ test('sessionLine formats closed and open sessions with nl-NL numbers and no —
   const closed = sessionLine(base);
   assert.equal(closed, 'do 19 nov 20:00 - 23:41 · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits');
   const open = sessionLine({ ...base, endedAt: null });
-  assert.equal(open, 'do 19 nov 20:00 - nu · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits');
+  assert.equal(open, 'do 19 nov 20:00 - now · 37 chatters · 4 Subs · 10 Giftsubs · 5.300 Bits');
   assert.doesNotMatch(closed + open, /[—–]/);
 });
 
 test('playMessage for ok, for each reason with a message, and without a message', () => {
-  assert.equal(playMessage({ ok: true }), 'De testcredits spelen nu af in OBS.');
+  assert.equal(playMessage({ ok: true }), 'The test credits are now playing in OBS.');
   const reasons = ['live', 'noOverlay', 'notActive', 'busy', 'streaming', 'timeout'] as const;
   for (const reason of reasons) {
     assert.equal(playMessage({ ok: false, reason, message: `Bericht ${reason}` }), `Bericht ${reason}`);
   }
-  assert.equal(playMessage({ ok: false, reason: 'timeout' }), 'Afspelen mislukt.');
-  assert.equal(playMessage({ ok: false }), 'Afspelen mislukt.');
+  assert.equal(playMessage({ ok: false, reason: 'timeout' }), 'Playing failed.');
+  assert.equal(playMessage({ ok: false }), 'Playing failed.');
 });
 
 const dlInfo = (o: Partial<DonoLinkInfo> = {}): DonoLinkInfo => ({
@@ -178,22 +178,22 @@ const dlInfo = (o: Partial<DonoLinkInfo> = {}): DonoLinkInfo => ({
   ...o,
 });
 
-test('donolinkLabel has the Dutch copy for every state, without — or –', () => {
-  assert.equal(donolinkLabel('not_configured', null), 'Niet ingesteld');
-  assert.equal(donolinkLabel('checking', null), 'Controleren');
-  assert.equal(donolinkLabel('connected', dlInfo()), 'Gekoppeld als Wesley');
-  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 3 })), 'Sleutel verloopt over 3 dagen');
-  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 1 })), 'Sleutel verloopt over 1 dag');
-  assert.equal(donolinkLabel('missing_scopes', dlInfo({ missingScopes: ['donations:read'] })), 'Sleutel mist rechten: donations:read');
-  assert.equal(donolinkLabel('invalid_key', null), 'Sleutel ongeldig of verlopen');
-  assert.equal(donolinkLabel('error', null), 'DonoLink niet bereikbaar');
+test('donolinkLabel has the English copy for every state, without — or –', () => {
+  assert.equal(donolinkLabel('not_configured', null), 'Not set up');
+  assert.equal(donolinkLabel('checking', null), 'Checking');
+  assert.equal(donolinkLabel('connected', dlInfo()), 'Linked as Wesley');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 3 })), 'Key expires in 3 days');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 1 })), 'Key expires in 1 day');
+  assert.equal(donolinkLabel('missing_scopes', dlInfo({ missingScopes: ['donations:read'] })), 'Key is missing permissions: donations:read');
+  assert.equal(donolinkLabel('invalid_key', null), 'Key invalid or expired');
+  assert.equal(donolinkLabel('error', null), 'DonoLink unreachable');
   const states: DonoLinkState[] = ['not_configured', 'checking', 'connected', 'expiring', 'missing_scopes', 'invalid_key', 'error'];
   for (const s of states) assert.match(donolinkLabel(s, dlInfo({ daysLeft: 2, missingScopes: ['a'] })), /^[^—–]+$/, s);
 });
 
 test('donolinkLabel says the key expires today when no days are left', () => {
-  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 0 })), 'Sleutel verloopt vandaag');
-  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: -1 })), 'Sleutel verloopt vandaag');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: 0 })), 'Key expires today');
+  assert.equal(donolinkLabel('expiring', dlInfo({ daysLeft: -1 })), 'Key expires today');
 });
 
 test('donolinkShowsKeyForm: the key form shows when a key is needed and while it is expiring', () => {
@@ -215,16 +215,26 @@ test('formatDate gives day, month and year only', () => {
 });
 
 test('donolinkDetail shows the key prefix and expiry', () => {
-  assert.equal(donolinkDetail(dlInfo()), 'Sleutel dl_live_123456789… verloopt op 6 dec 2026');
-  assert.equal(donolinkDetail(dlInfo({ expiresAt: null })), 'Sleutel dl_live_123456789…');
+  assert.equal(donolinkDetail(dlInfo()), 'Key dl_live_123456789… expires on 6 dec 2026');
+  assert.equal(donolinkDetail(dlInfo({ expiresAt: null })), 'Key dl_live_123456789…');
   assert.equal(donolinkDetail(null), null);
   assert.equal(donolinkDetail(dlInfo({ keyPrefix: null })), null);
 });
 
 test('donationsNote only appears when DonoLink is not configured', () => {
-  assert.equal(donationsNote('not_configured'), 'Werkt pas na het koppelen van DonoLink (Status).');
+  assert.equal(donationsNote('not_configured'), 'Only works once DonoLink is linked (Status).');
   for (const s of ['checking', 'connected', 'expiring', 'missing_scopes', 'invalid_key', 'error'] as const) {
     assert.equal(donationsNote(s), null, s);
   }
   assert.equal(donationsNote(null), null);
+});
+
+test('tab labels are English', () => {
+  assert.deepEqual(TABS.map((t) => TAB_LABELS[t]), ['Status', 'Credits', 'Style', 'Data', 'Test']);
+});
+
+test('fieldLabel gives English names for every settings field', () => {
+  assert.equal(fieldLabel('openingTitle'), 'Opening title');
+  assert.equal(fieldLabel('includeGiftedInSubs'), 'Include gift sub recipients in the Subs list');
+  assert.equal(fieldLabel('extraExcluded'), 'Extra excluded accounts');
 });

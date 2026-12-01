@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { scopePanelCss } from './scope-panel-css.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'out');
@@ -63,4 +64,6 @@ execFileSync(process.execPath, [join(root, 'engines', 'live', 'scripts', 'build-
 
 copyFileSync(join(root, 'ui', 'index.html'), join(out, 'ui', 'index.html'));
 copyFileSync(join(root, 'ui', 'style.css'), join(out, 'ui', 'style.css'));
+// The Live screen reuses the live panel's modules, so it needs the panel's styles, scoped under .live-screen.
+writeFileSync(join(out, 'ui', 'live-panel.css'), scopePanelCss(readFileSync(join(root, 'engines', 'live', 'web', 'panel', 'panel.css'), 'utf8')));
 copyFileSync(join(root, 'assets', 'icon.ico'), join(out, 'assets', 'icon.ico'));

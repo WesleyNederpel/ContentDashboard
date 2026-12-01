@@ -1,7 +1,7 @@
 import type { CreditsSettings } from '../../src/domain/settings.ts';
-import { ApiError, sendJson } from './api.ts';
+import { ApiError, sendJson, UNREACHABLE } from './api.ts';
 
-export const SAVED = 'Opgeslagen. Geldt vanaf de volgende keer dat de credits starten.';
+export const SAVED = 'Saved. Applies the next time the credits start.';
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -34,13 +34,13 @@ export function errorMessages(data: unknown, status: number): string[] {
   const d = data as { errors?: unknown; error?: unknown } | null;
   const msgs = Array.isArray(d?.errors) ? d.errors.filter((x): x is string => typeof x === 'string') : [];
   if (msgs.length === 0) {
-    msgs.push(typeof d?.error === 'string' && d.error !== '' ? d.error : `Er ging iets mis (${status}).`);
+    msgs.push(typeof d?.error === 'string' && d.error !== '' ? d.error : `Something went wrong (${status}).`);
   }
   return msgs;
 }
 
 /**
- * The Opslaan button with its error list and success line. `build` returns the FULL settings to
+ * The Save button with its error list and success line. `build` returns the FULL settings to
  * PUT; `onSaved` receives the stored settings. `live` guards against a tab that was left.
  */
 export function saveControls(
@@ -52,7 +52,7 @@ export function saveControls(
   errors.hidden = true;
   const ok = el('p', 'ok');
   ok.hidden = true;
-  const save = el('button', 'button', 'Opslaan');
+  const save = el('button', 'button', 'Save');
   save.type = 'button';
   save.addEventListener('click', async () => {
     errors.hidden = true;
@@ -71,7 +71,7 @@ export function saveControls(
       }
     } catch (e) {
       if (!live()) return;
-      errors.replaceChildren(el('li', undefined, e instanceof ApiError ? e.message : 'De app is niet bereikbaar.'));
+      errors.replaceChildren(el('li', undefined, e instanceof ApiError ? e.message : UNREACHABLE));
       errors.hidden = false;
     } finally {
       save.disabled = false;

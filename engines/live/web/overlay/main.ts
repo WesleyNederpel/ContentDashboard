@@ -1,6 +1,6 @@
 import type { CreditsPayload } from '../../src/domain/snapshot.ts';
 import { renderCredits } from './render.ts';
-import { decidePlay, fallbackPayload, hasSections, loadCredits, previewAllowed, safeSpeed } from './safety.ts';
+import { acceptsPreview, decidePlay, fallbackPayload, hasSections, loadCredits, previewAllowed, safeSpeed } from './safety.ts';
 import { next, realRunActive, TIMINGS, type PlayerInput, type PlayerState } from './player.ts';
 import { scrollDurationMs, scrollOffset } from './scroll.ts';
 
@@ -167,9 +167,9 @@ function connect(): void {
 }
 
 if (preview) {
-  // Only the panel (same origin) may drive the preview; OBS events and the socket are not used.
+  // Only the panel (same origin) or the app's Live screen (parent frame) may drive the preview; OBS events and the socket are not used.
   window.addEventListener('message', (e) => {
-    if (e.origin !== location.origin) return;
+    if (!acceptsPreview(e.origin, e.source === window.parent, location.origin)) return;
     const data = e.data as { type?: unknown; payload?: unknown } | null;
     if (data?.type !== 'previewPlay' || !hasSections(data.payload)) return;
     pendingPreview = data.payload;

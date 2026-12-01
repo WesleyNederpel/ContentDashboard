@@ -1,5 +1,5 @@
 import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
-import { ApiError, sendJson } from './api.ts';
+import { ApiError, sendJson, UNREACHABLE } from './api.ts';
 import { el, errorMessages, field } from './form.ts';
 import { donolinkDetail, donolinkDot, donolinkLabel, donolinkShowsKeyForm } from './model.ts';
 
@@ -20,16 +20,16 @@ export function createDonoLinkRow(refresh: () => void): { element: HTMLElement; 
   input.type = 'password';
   input.autocomplete = 'off';
   input.spellcheck = false;
-  const save = el('button', 'button', 'Opslaan');
+  const save = el('button', 'button', 'Save');
   save.type = 'submit';
   const form = el('form', 'dl-form');
-  form.append(field('API-sleutel', input), save);
+  form.append(field('API key', input), save);
   const hint = el('p', 'hint');
   const link = el('a', undefined, 'donolink.nl/dashboard/settings');
   link.href = 'https://donolink.nl/dashboard/settings';
   link.target = '_blank';
   link.rel = 'noopener';
-  hint.append('Maak een sleutel op ', link, ' met de rechten activity:read en donations:read.');
+  hint.append('Create a key at ', link, ' with the permissions activity:read and donations:read.');
   const err = el('p', 'error');
   err.hidden = true;
   left.append(name, detail, form, hint, err);
@@ -37,7 +37,7 @@ export function createDonoLinkRow(refresh: () => void): { element: HTMLElement; 
   const right = el('div', 'value');
   const dot = el('span', 'dot');
   const label = el('span');
-  const remove = el('button', 'button secondary', 'Verwijderen');
+  const remove = el('button', 'button secondary', 'Remove');
   remove.type = 'button';
   right.append(dot, label, remove);
   r.append(left, right);
@@ -56,7 +56,7 @@ export function createDonoLinkRow(refresh: () => void): { element: HTMLElement; 
       }
       err.textContent = errorMessages(res.data, res.status)[0] ?? '';
     } catch (e) {
-      err.textContent = e instanceof ApiError ? e.message : 'De app is niet bereikbaar.';
+      err.textContent = e instanceof ApiError ? e.message : UNREACHABLE;
     } finally {
       save.disabled = false;
       remove.disabled = false;
@@ -72,7 +72,7 @@ export function createDonoLinkRow(refresh: () => void): { element: HTMLElement; 
     if (await call('POST', { key })) input.value = '';
   });
   remove.addEventListener('click', () => {
-    if (window.confirm('DonoLink-sleutel verwijderen?')) void call('DELETE');
+    if (window.confirm('Remove the DonoLink key?')) void call('DELETE');
   });
 
   function update(s: DonoLinkState, info: DonoLinkInfo | null): void {
