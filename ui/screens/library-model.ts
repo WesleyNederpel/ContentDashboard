@@ -26,7 +26,8 @@ export function libraryRows(data: unknown, filter: string): LibraryRow[] {
     const name = str(i.name) || path;
     const hay = [name, path, str(i.description), ...tags].join('\n').toLowerCase();
     if (q && !hay.includes(q)) continue;
-    const ext = str(i.ext) || path.slice(path.lastIndexOf('.'));
+    const dot = path.lastIndexOf('.');
+    const ext = str(i.ext) || (dot >= 0 ? path.slice(dot) : '');
     const size = Number(i.size);
     rows.push({
       kind, path, name, ext, tags,

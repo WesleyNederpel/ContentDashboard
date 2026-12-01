@@ -268,3 +268,7 @@ button.home-card { cursor: pointer; }
 .stats-screen input:not([type="file"]), .stats-screen select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
 .stats-screen .stats-form button { align-self: flex-start; }
 .stats-screen td.actions { white-space: nowrap; }
+
+.library-player { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.library-player img, .library-player video { max-width: 100%; max-height: 60vh; }
+.library-player audio { max-width: 100%; }

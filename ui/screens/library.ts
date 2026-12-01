@@ -33,6 +33,8 @@ export const libraryScreen: ScreenDef = {
     let pollError: string | null = null;
     let shown = false;
     let seq = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
 
     const stop = (): void => {
       for (const m of player.querySelectorAll('audio, video')) (m as HTMLMediaElement).pause();
@@ -42,6 +44,7 @@ export const libraryScreen: ScreenDef = {
 
     function play(r: LibraryRow): void {
       stop();
+      const close = button('Close', stop);
       const media = r.media === 'audio' ? el('audio') : r.media === 'image' ? el('img') : el('video');
       if (media instanceof HTMLMediaElement) {
         media.controls = true;
@@ -49,8 +52,11 @@ export const libraryScreen: ScreenDef = {
       } else {
         (media as HTMLImageElement).alt = r.name;
       }
+      media.addEventListener('error', () => {
+        media.remove();
+        player.insertBefore(el('p', 'errors', `Could not play ${r.name}.`), close);
+      });
       media.setAttribute('src', r.url);
-      const close = button('Close', stop);
       player.append(el('strong', undefined, r.name), media, close);
       player.hidden = false;
     }
@@ -89,6 +95,7 @@ export const libraryScreen: ScreenDef = {
     }
 
     async function load(): Promise<void> {
+      clearTimeout(retry);
       if (!shown || data != null) return render();
       const mine = ++seq;
       try {
@@ -101,6 +108,7 @@ export const libraryScreen: ScreenDef = {
         pollError = e instanceof EngineError && e.status === 0 ? 'The clip engine is not running.' : e instanceof Error ? e.message : String(e);
       }
       render();
+      if (data == null && shown && tries++ < 5) retry = setTimeout(() => void load(), 5000); // bounded retry
     }
 
     filter.addEventListener('input', render);
@@ -110,6 +118,7 @@ export const libraryScreen: ScreenDef = {
       enginesKnown = true;
       pollError = null;
       render();
+      tries = 0;
       if (shown) void load(); // the engine came back: try again if nothing is loaded yet
     };
     if (streamApp) {
@@ -120,11 +129,13 @@ export const libraryScreen: ScreenDef = {
     return {
       show() {
         shown = true;
+        tries = 0;
         render();
         void load();
       },
       hide() {
         shown = false;
+        clearTimeout(retry);
         seq++;
         stop(); // leaving the screen stops the sound
       },

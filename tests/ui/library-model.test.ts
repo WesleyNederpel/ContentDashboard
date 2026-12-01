@@ -35,3 +35,8 @@ test('media kind follows the extension; size is in KB', () => {
   assert.equal(libraryRows(data, 'logo')[0]!.sizeLabel, '0 KB');
   assert.equal(libraryRows(data, 'spark')[0]!.sizeLabel, '4 KB');
 });
+
+test('a path without a dot gets an empty extension', () => {
+  const r = libraryRows([{ kind: 'sfx', path: 'misc/readme', name: 'readme', size: 1 }], '')[0]!;
+  assert.equal(r.ext, '');
+});
