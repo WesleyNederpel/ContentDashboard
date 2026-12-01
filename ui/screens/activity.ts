@@ -51,13 +51,7 @@ const chipNode = (text: string, cls: string, title: string): HTMLElement => {
   return c;
 };
 
-function extLink(href: string, label: string, cls = 'small-link'): HTMLAnchorElement {
-  const a = el('a', cls, label);
-  a.href = href;
-  a.target = '_blank'; // the shell hands twitch.tv/videos pages to the system browser
-  a.rel = 'noopener';
-  return a;
-}
+const extLink = (href: string, label: string, cls = 'small-link'): Node => externalLink(label, href, cls);
 
 /** Whether the audio of a stream is on this PC: the engine answers 404 when it is on the PC that processed the stream. */
 function probeAudio(vod: string): Promise<boolean> {

@@ -66,31 +66,31 @@ export function videoDetail(v: Obj, initial: StatsData, hooks: DetailHooks): Det
 
   const table = el('table', 'table');
   const fillTable = (): void => {
-  table.replaceChildren();
-  const head2 = el('tr');
-  for (const [t, cls] of [['Platform', ''], ['Views', 'num'], ['Likes', 'num'], ['Comments', 'num'], ['Shares', 'num'], ['Updated', '']] as const) head2.append(el('th', cls, t));
-  table.append(head2);
-  const vs = videoStats(name, stats.links, latestByPost(stats.rows));
-  for (const p of PLATFORMS) {
-    const r = vs[p];
-    const tr = el('tr');
-    const first = el('td', undefined, NAMES[p]);
-    if (!r) {
-      tr.append(first, Object.assign(el('td', 'muted', 'not linked'), { colSpan: 5 }));
-    } else {
-      if (safeUrl(r.url)) first.append(' ', externalLink('open', r.url));
-      if (obj(obj(stats.links[name])[p]).auto) first.append(' ', el('span', 'muted', 'linked automatically'), ' ', make('Unlink', () => hooks.unlink(p)));
-      tr.append(
-        first,
-        el('td', 'num', fmt(r.views as number | null)),
-        el('td', 'num', fmt(r.likes as number | null)),
-        el('td', 'num', fmt(r.comments as number | null)),
-        el('td', 'num', fmt(r.shares as number | null)),
-        el('td', 'muted', str(r.fetched_at).slice(0, 16).replace('T', ' ')),
-      );
+    table.replaceChildren();
+    const head2 = el('tr');
+    for (const [t, cls] of [['Platform', ''], ['Views', 'num'], ['Likes', 'num'], ['Comments', 'num'], ['Shares', 'num'], ['Updated', '']] as const) head2.append(el('th', cls, t));
+    table.append(head2);
+    const vs = videoStats(name, stats.links, latestByPost(stats.rows));
+    for (const p of PLATFORMS) {
+      const r = vs[p];
+      const tr = el('tr');
+      const first = el('td', undefined, NAMES[p]);
+      if (!r) {
+        tr.append(first, Object.assign(el('td', 'muted', 'not linked'), { colSpan: 5 }));
+      } else {
+        if (safeUrl(r.url)) first.append(' ', externalLink('open', r.url));
+        if (obj(obj(stats.links[name])[p]).auto) first.append(' ', el('span', 'muted', 'linked automatically'), ' ', make('Unlink', () => hooks.unlink(p)));
+        tr.append(
+          first,
+          el('td', 'num', fmt(r.views as number | null)),
+          el('td', 'num', fmt(r.likes as number | null)),
+          el('td', 'num', fmt(r.comments as number | null)),
+          el('td', 'num', fmt(r.shares as number | null)),
+          el('td', 'muted', str(r.fetched_at).slice(0, 16).replace('T', ' ')),
+        );
+      }
+      table.append(tr);
     }
-    table.append(tr);
-  }
   };
   fillTable();
   info.append(table);
