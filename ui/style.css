@@ -101,3 +101,10 @@ body { display: flex; }
 .live-frame { flex: 1; min-height: 0; width: 100%; margin-top: 16px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .live-frame[hidden] { display: none; }
 .live-message[hidden] { display: none; }
+
+.home-card { min-width: 220px; text-align: left; font: inherit; color: inherit; }
+button.home-card { cursor: pointer; }
+.home-card.tone-ok { border-left-color: #3fb97a; }
+.home-card.tone-warn { border-left-color: #d9a441; }
+.home-card.tone-bad { border-left-color: #e5534b; }
+.home-card.tone-off { border-left-color: var(--muted, #6b7280); }
