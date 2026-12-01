@@ -202,12 +202,25 @@ export function reviewActionState(pending: ReadonlySet<string>, key: string): { 
   return { disabled: pending.has(key) };
 }
 
-/** What the screen says instead of the cards while the clip engine is not running; null when it runs or is unknown. */
+/** What the screen says instead of the cards while the clip engine is not running; null when it runs. */
 export function reviewEngineMessage(engines: EngineStatusLike[]): string | null {
   const clip = engines.find((e) => e.name === 'clip');
-  if (!clip || clip.state === 'running') return null;
-  if (clip.state === 'starting') return 'The clip engine is starting.';
-  return `The clip engine is not running.${clip.reason ? ` ${clip.reason}` : ''}`;
+  if (clip?.state === 'running') return null;
+  if (clip?.state === 'starting') return 'The clip engine is starting.';
+  return `The clip engine is not running.${clip?.reason ? ` ${clip.reason}` : ''}`;
+}
+
+/** When a card must be rebuilt: only when its item changed. A pending action does not count (it would unload the live video). */
+export const cardSignature = (item: ReviewItem): string => JSON.stringify(item.raw);
+
+/** One request per card key at a time. */
+export function createPendingGuard(): { begin(key: string): boolean; end(key: string): void; keys: ReadonlySet<string> } {
+  const keys = new Set<string>();
+  return {
+    begin: (key) => (keys.has(key) ? false : (keys.add(key), true)),
+    end: (key) => void keys.delete(key),
+    keys,
+  };
 }
 
 /** What the shared feedback box of a pair sends. */

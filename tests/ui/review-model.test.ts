@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   actionPath,
   approveText,
+  cardSignature,
+  createPendingGuard,
   pairState,
   postCaption,
   reviewActionState,
@@ -125,9 +127,33 @@ test('reviewActionState: disabled only while the key is pending', () => {
   assert.deepEqual(reviewActionState(pending, 'other'), { disabled: false });
 });
 
-test('reviewEngineMessage: running none; down says so with the reason', () => {
+test('reviewEngineMessage: running none; every other state (or no entry) says not running, with the reason', () => {
   assert.equal(reviewEngineMessage([{ name: 'clip', state: 'running' }]), null);
-  assert.equal(reviewEngineMessage([{ name: 'clip', state: 'crashed' }]), 'The clip engine is not running.');
-  assert.equal(reviewEngineMessage([{ name: 'clip', state: 'missing_runtime', reason: 'Python 3.12 not found' }]), 'The clip engine is not running. Python 3.12 not found');
   assert.equal(reviewEngineMessage([{ name: 'clip', state: 'starting' }]), 'The clip engine is starting.');
+  for (const state of ['crashed', 'port_in_use', 'off', 'missing_runtime', 'not_configured']) {
+    assert.equal(reviewEngineMessage([{ name: 'clip', state }]), 'The clip engine is not running.', state);
+    assert.equal(reviewEngineMessage([{ name: 'clip', state, reason: 'Python 3.12 not found' }]), 'The clip engine is not running. Python 3.12 not found', state);
+  }
+  assert.equal(reviewEngineMessage([]), 'The clip engine is not running.');
+  assert.equal(reviewEngineMessage([{ name: 'live', state: 'running' }]), 'The clip engine is not running.');
+});
+
+test('cardSignature ignores everything but the item, so a pending action never rebuilds the card', () => {
+  const guard = createPendingGuard();
+  const item = one(stream);
+  const before = cardSignature(item);
+  guard.begin(item.key);
+  assert.equal(cardSignature(one(stream)), before); // a poll while pending: same signature, same node
+  assert.notEqual(cardSignature(one({ ...stream, version: 3 })), before);
+});
+
+test('pending guard: a second begin on the same key is refused; end releases it; keys are independent', () => {
+  const guard = createPendingGuard();
+  assert.equal(guard.begin('k'), true);
+  assert.equal(guard.begin('k'), false);
+  assert.equal(guard.begin('other'), true);
+  assert.deepEqual(reviewActionState(guard.keys, 'k'), { disabled: true });
+  guard.end('k');
+  assert.deepEqual(reviewActionState(guard.keys, 'k'), { disabled: false });
+  assert.equal(guard.begin('k'), true);
 });

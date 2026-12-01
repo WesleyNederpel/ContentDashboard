@@ -5,6 +5,8 @@ import type { ScreenDef } from '../router.ts';
 import { streamApp } from '../streamapp.ts';
 import {
   approveText,
+  cardSignature,
+  createPendingGuard,
   FB_MODE,
   failedText,
   isFailed,
@@ -61,7 +63,8 @@ export const reviewScreen: ScreenDef = {
     const whys = new Map<string, string>();
     const modes = new Map<string, FbMode>();
     const open = new Set<string>();
-    const pending = new Set<string>();
+    const guard = createPendingGuard();
+    const pending = guard.keys;
     const nodes = new Map<string, { sig: string; node: HTMLElement }>();
 
     let items: ReviewItem[] = [];
@@ -77,7 +80,7 @@ export const reviewScreen: ScreenDef = {
       setTimeout(() => t.remove(), err ? 9000 : 4000);
     }
 
-    function ask(paras: Node[], okLabel: string): Promise<boolean> {
+    async function ask(paras: Node[], okLabel: string): Promise<boolean> {
       dialogBody.replaceChildren(...paras);
       dialogOk.textContent = okLabel;
       dialog.returnValue = ''; // else an Esc after an earlier OK would confirm this one
@@ -94,13 +97,12 @@ export const reviewScreen: ScreenDef = {
 
     /** First click wins: the card's buttons stay disabled until the request answers (Review Focus 3). */
     function begin(card: HTMLElement, key: string): boolean {
-      if (pending.has(key)) return false;
-      pending.add(key);
+      if (!guard.begin(key)) return false;
       applyDisabled(card, key);
       return true;
     }
     function cancel(card: HTMLElement, key: string): void {
-      pending.delete(key);
+      guard.end(key);
       applyDisabled(card, key);
     }
 
@@ -123,7 +125,7 @@ export const reviewScreen: ScreenDef = {
       } catch (e) {
         toast(e instanceof Error ? e.message : String(e), true); // 404/409: nothing changed
       } finally {
-        pending.delete(item.key);
+        guard.end(item.key);
         nodes.delete(item.key); // rebuilt either way: puts the player back after a refusal
         card.remove();
         await poll();
@@ -189,7 +191,7 @@ export const reviewScreen: ScreenDef = {
         });
         const asked = ask([el('p', undefined, `Reject ${item.title}?`), label, el('p', 'muted small-text', `Its previews are deleted. ${where}`)], 'Reject');
         input.focus();
-        void asked.then((ok) => {
+        void asked.catch(() => false).then((ok) => {
           if (!ok) return cancel(card, item.key);
           return send(card, item, 'reject', { reason: input.value.trim() }, () => toast('Rejected'));
         });
@@ -206,7 +208,7 @@ export const reviewScreen: ScreenDef = {
     function approveButton(card: HTMLElement, item: ReviewItem, version: number | null, file: string | null): HTMLButtonElement {
       return action(`Approve v${version}`, 'primary', 'approve', () => {
         if (!begin(card, item.key)) return;
-        void ask(paragraphs(approveText(item, version, file)), 'Approve').then((ok) => {
+        void ask(paragraphs(approveText(item, version, file)), 'Approve').catch(() => false).then((ok) => {
           if (!ok) return cancel(card, item.key);
           return send(card, item, 'approve', { version }, approvedToast(file));
         });
@@ -322,7 +324,7 @@ export const reviewScreen: ScreenDef = {
             action(`Pick ${s.label}`, 'primary', 'pick', () => {
               if (!begin(card, key)) return;
               const paras = [...paragraphs(approveText(item, s.v, s.file)), el('p', undefined, 'Your pick is saved for the taste report.')];
-              void ask(paras, `Pick ${s.label}`).then((ok) => {
+              void ask(paras, `Pick ${s.label}`).catch(() => false).then((ok) => {
                 if (!ok) return cancel(card, key);
                 const w = why();
                 return send(card, item, 'pick', { version: s.v, ...(w ? { why: w } : {}) }, (r) => {
@@ -437,15 +439,15 @@ export const reviewScreen: ScreenDef = {
       const seen = new Set<string>();
       items.forEach((item, idx) => {
         seen.add(item.key);
-        const sig = JSON.stringify(item.raw) + (pending.has(item.key) ? '#pending' : '');
+        const sig = cardSignature(item);
         let entry = nodes.get(item.key);
         if (!entry || entry.sig !== sig) {
           const node = item.kind === 'pair' ? pairCard(item) : singleCard(item);
-          applyDisabled(node, item.key);
           if (entry) entry.node.replaceWith(node);
           entry = { sig, node };
           nodes.set(item.key, entry);
         }
+        applyDisabled(entry.node, item.key);
         if (list.children[idx] !== entry.node) list.insertBefore(entry.node, list.children[idx] ?? null);
       });
       for (const [key, entry] of nodes) {
@@ -483,7 +485,7 @@ export const reviewScreen: ScreenDef = {
     };
 
     if (streamApp) {
-      void streamApp.enginesStatus().then(onEngines);
+      void streamApp.enginesStatus().then(onEngines).catch(() => {});
       streamApp.onEnginesStatus(onEngines);
     }
 
