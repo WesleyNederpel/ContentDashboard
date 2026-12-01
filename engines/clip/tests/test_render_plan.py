@@ -55,7 +55,7 @@ class Wiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
-        cls.dir = Path(cls._tmp.name)
+        cls.dir = Path(cls._tmp.name).resolve()  # the long path: a CI runner's temp is an 8.3 short name (RUNNER~1)
         cls.clip = cls.dir / "clip.mp4"
         cls.silent = cls.dir / "silent.mp4"
         base = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:d=9:r=30"]

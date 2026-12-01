@@ -50,7 +50,7 @@ class LongRoutes(unittest.TestCase):
 
     def setUp(self):
         tds.InboxPreviewRoutes.setUp(self)
-        root = Path(self.tmp.name)
+        root = Path(self.tmp.name).resolve()  # the long path: a CI runner's temp is an 8.3 short name (RUNNER~1)
         self.app.final_dir, self.app.long_root = root / "final", root / "long"
         self.src = self.app.long_root / "gta-dag-1" / "src"
         self.src.mkdir(parents=True)
