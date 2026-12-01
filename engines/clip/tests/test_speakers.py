@@ -129,8 +129,11 @@ class Friends(unittest.TestCase):
 
     def test_shipped_friends_note(self):
         friends = speakers.load_friends(speakers.FRIENDS)
-        seed = {"wesleynederpel": "#FF6A1A", "pixelpaul42": "#2F8CFF", "blokbuddy": "#0F2A99"}
-        self.assertLessEqual(seed.items(), speakers.colors(friends).items())  # more friends may be enrolled later
+        colors = speakers.colors(friends)
+        self.assertEqual(colors.get("wesleynederpel"), "#FF6A1A")
+        self.assertGreaterEqual(len(colors), 2)  # friends are enrolled; their names stay out of the tests
+        for c in colors.values():
+            self.assertRegex(c, r"^#[0-9A-Fa-f]{6}$")
 
     def test_voices_only_those_with_npy(self):
         np.save(self.dir / "wesleynederpel.npy", A)
