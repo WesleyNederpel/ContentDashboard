@@ -1,14 +1,16 @@
 import { button, el } from './dom.ts';
 
-/** Toasts and a confirm dialog for a screen (styled by the `review-toasts` / `review-dialog` rules of style.css). */
+/** Toasts and a confirm dialog for a screen (styled by the `toasts` / `confirm-dialog` rules of style.css). */
 export function createFeedback(): {
   nodes: HTMLElement[];
+  /** The dialog's OK button, for a field that confirms on Enter. */
+  ok: HTMLButtonElement;
   toast(text: string, err?: boolean): void;
   confirm(paras: Node[], okLabel: string): Promise<boolean>;
 } {
-  const toasts = el('div', 'review-toasts');
+  const toasts = el('div', 'toasts');
   toasts.setAttribute('role', 'status');
-  const dialog = el('dialog', 'review-dialog');
+  const dialog = el('dialog', 'confirm-dialog');
   const body = el('div');
   const cancel = button('Cancel', () => {});
   cancel.value = 'cancel';
@@ -25,6 +27,7 @@ export function createFeedback(): {
   dialog.append(form);
   return {
     nodes: [toasts, dialog],
+    ok,
     toast(text, err = false) {
       const t = el('div', err ? 'err' : undefined, text);
       toasts.append(t);

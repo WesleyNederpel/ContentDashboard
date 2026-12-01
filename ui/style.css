@@ -138,21 +138,21 @@ button.home-card { cursor: pointer; }
 .pair-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pair-side .media { width: 100%; max-width: 270px; }
 .pick-why { display: flex; flex-direction: column; gap: 4px; max-width: 420px; }
-.review-card button, .review-dialog button {
+.review-card button, .confirm-dialog button {
   padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-active); color: var(--text); font: inherit; cursor: pointer;
 }
-.review-card button:hover:not(:disabled), .review-dialog button:hover { background: var(--bg-hover); }
+.review-card button:hover:not(:disabled), .confirm-dialog button:hover { background: var(--bg-hover); }
 .review-card button:disabled { opacity: 0.5; cursor: default; }
-.review-card button.primary, .review-dialog button.primary { border-color: var(--accent); }
+.review-card button.primary, .confirm-dialog button.primary { border-color: var(--accent); }
 .review-card button.danger { border-color: #e5534b; color: #e5534b; }
-.review-card textarea, .review-dialog input[type="text"], .pick-why input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
-.review-dialog input[type="text"] { width: 100%; margin-top: 4px; }
-.review-dialog { max-width: 560px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-sidebar); color: var(--text); }
-.review-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-.review-dialog .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.review-toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 20; }
-.review-toasts div { max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--bg-active); }
-.review-toasts div.err { border-left-color: #e5534b; }
+.review-card textarea, .confirm-dialog input[type="text"], .pick-why input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.confirm-dialog input[type="text"] { width: 100%; margin-top: 4px; }
+.confirm-dialog { max-width: 560px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-sidebar); color: var(--text); }
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.confirm-dialog .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 20; }
+.toasts div { max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--bg-active); }
+.toasts div.err { border-left-color: #e5534b; }
 @media (max-width: 700px) { .review-card { flex-direction: column; } .review-card .media { width: 100%; } }
 @media (max-width: 900px) { .pair-sides { grid-template-columns: minmax(0, 1fr); } }
 

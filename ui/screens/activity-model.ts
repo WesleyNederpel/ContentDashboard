@@ -113,7 +113,9 @@ export function activityRows(data: unknown, streams: StreamItem[], claude: boole
     const id = str(r.id);
     const s = kind === 'stream' ? info.get(id) : undefined;
     const error = str(r.error) || null;
-    const retry = error && (r.retry === 'fetch' || r.retry === 'intake' || r.retry === 'preview') ? r.retry : null;
+    // A skipped stream (VOD gone) is final: no Retry, whatever the engine sent.
+    const skipped = s?.status.startsWith('skipped') || error?.startsWith('Skipped:');
+    const retry = error && !skipped && (r.retry === 'fetch' || r.retry === 'intake' || r.retry === 'preview') ? r.retry : null;
     return {
       key: `${kind}/${id}`,
       kind,

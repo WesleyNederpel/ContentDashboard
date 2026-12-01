@@ -766,6 +766,7 @@ export function createActivityScreen(goTo: (id: ScreenId) => void): ScreenDef {
             rawRows = rows;
             claude = c;
           }
+          if (loadError || settings === null) void loadSettings(); // the engine answers again: the settings may have failed before
           loadError = null;
         } catch (e) {
           if (mine !== seq) return;

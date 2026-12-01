@@ -75,6 +75,10 @@ test('a skipped VOD gone row shows its sentence and no Retry', () => {
   const [r] = activityRows([row({ step: 'done', error: 'Skipped: VOD gone.', retry: null })], [], true);
   assert.equal(r!.error, 'Skipped: VOD gone.');
   assert.equal(r!.retry, null);
+  // even when the engine sends a retry kind, by the row's sentence or by the stream's status
+  assert.equal(activityRows([row({ error: 'Skipped: VOD gone.', retry: 'intake' })], [], true)[0]!.retry, null);
+  const list = streamList([{ vod: '123', status: 'skipped: VOD gone' }]);
+  assert.equal(activityRows([row({ error: 'Intake failed: x.', retry: 'intake' })], list, true)[0]!.retry, null);
 });
 
 test('a failure row shows its one sentence and Retry', () => {

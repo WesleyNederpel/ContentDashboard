@@ -1,5 +1,6 @@
 import { clip, clipMediaUrl, EngineError } from '../api.ts';
 import { button, el } from '../dom.ts';
+import { createFeedback } from '../feedback.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenDef } from '../router.ts';
 import { streamApp } from '../streamapp.ts';
@@ -39,24 +40,9 @@ export const reviewScreen: ScreenDef = {
     const empty = el('p', 'muted review-empty', 'Nothing to review.');
     empty.hidden = true;
     const list = el('div', 'review-cards');
-    const toasts = el('div', 'review-toasts');
-    toasts.setAttribute('role', 'status');
-    const dialog = el('dialog', 'review-dialog');
-    const dialogBody = el('div');
-    const dialogCancel = button('Cancel', () => {});
-    dialogCancel.value = 'cancel';
-    dialogCancel.type = 'submit';
-    const dialogOk = button('OK', () => {});
-    dialogOk.value = 'ok';
-    dialogOk.type = 'submit';
-    dialogOk.className = 'primary';
-    const form = el('form');
-    form.method = 'dialog';
-    const dialogButtons = el('div', 'dialog-buttons');
-    dialogButtons.append(dialogCancel, dialogOk);
-    form.append(dialogBody, dialogButtons);
-    dialog.append(form);
-    root.append(message, empty, list, toasts, dialog);
+    const feedback = createFeedback();
+    const { toast, confirm: ask } = feedback;
+    root.append(message, empty, list, ...feedback.nodes);
 
     // Per card, kept across the poll so half-typed feedback and a playing video survive.
     const drafts = new Map<string, string>();
@@ -73,20 +59,6 @@ export const reviewScreen: ScreenDef = {
     let shown = false;
     let timer: ReturnType<typeof setInterval> | undefined;
     let seq = 0;
-
-    function toast(text: string, err = false): void {
-      const t = el('div', err ? 'err' : undefined, text);
-      toasts.append(t);
-      setTimeout(() => t.remove(), err ? 9000 : 4000);
-    }
-
-    async function ask(paras: Node[], okLabel: string): Promise<boolean> {
-      dialogBody.replaceChildren(...paras);
-      dialogOk.textContent = okLabel;
-      dialog.returnValue = ''; // else an Esc after an earlier OK would confirm this one
-      dialog.showModal();
-      return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
-    }
 
     const paragraphs = (texts: string[]): HTMLElement[] => texts.map((t) => el('p', undefined, t));
 
@@ -186,7 +158,7 @@ export const reviewScreen: ScreenDef = {
         input.addEventListener('keydown', (k) => {
           if (k.key === 'Enter') {
             k.preventDefault();
-            dialogOk.click(); // Enter = Reject, not Cancel
+            feedback.ok.click(); // Enter = Reject, not Cancel
           }
         });
         const asked = ask([el('p', undefined, `Reject ${item.title}?`), label, el('p', 'muted small-text', `Its previews are deleted. ${where}`)], 'Reject');
