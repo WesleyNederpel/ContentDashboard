@@ -545,7 +545,7 @@ class Streams(unittest.TestCase):
         self.assertEqual(self.recycled, [self.fragment.resolve()])
         queued = body["approve"].pop("queued")
         self.assertEqual(body["approve"], {"recycled": [self.fragment.as_posix()], "missing": [], "kept": []})
-        self.assertIn(queued["slot"], ("12:30", "19:30"))
+        self.assertIn(queued["slot"], dashboard.postqueue.DEFAULT["slots"])   # the next free slot: depends on the hour
         entry = json.loads((self.dir / "data" / "queue.json").read_text(encoding="utf-8"))["entries"][0]
         self.assertEqual((entry["name"], entry["slot_at"]), ("clip", queued["slot_at"]))
         clip = self.clip()
