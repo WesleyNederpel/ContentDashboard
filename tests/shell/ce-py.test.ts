@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,10 +25,11 @@ const py312 = ((): string[] | null => {
 const skip = py312 ? false : 'needs Windows and Python 3.12';
 
 const SHOW =
-  'import json, os, sys\nprint(json.dumps({"argv": sys.argv[1:], "file": __file__, "data": os.environ.get("CLIPEDITOR_DATA"), "unbuf": os.environ.get("PYTHONUNBUFFERED"), "nobc": os.environ.get("PYTHONDONTWRITEBYTECODE"), "flag": sys.flags.dont_write_bytecode, "path0": sys.path[0]}))\n';
+  'import json, os, sys\nprint(json.dumps({"argv": sys.argv[1:], "file": __file__, "data": os.environ.get("CLIPEDITOR_DATA"), "unbuf": os.environ.get("PYTHONUNBUFFERED"), "nobc": os.environ.get("PYTHONDONTWRITEBYTECODE"), "flag": sys.dont_write_bytecode, "path0": sys.path[0]}))\n';
 
 function layout(settings: string | null) {
-  const dir = mkdtempSync(join(tmpdir(), 'cepy-'));
+  // the long path: a CI runner's temp is an 8.3 short name (RUNNER~1) and ce.py resolves its own path
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'cepy-')));
   mkdirSync(join(dir, 'tools'));
   const scripts = join(dir, 'engines', 'clip', 'scripts');
   mkdirSync(scripts, { recursive: true });
@@ -62,7 +63,7 @@ test('ce.py sets CLIPEDITOR_DATA from settings.json, ignores an inherited one, a
     assert.deepEqual(o.argv, ['one', 'two words']);
     assert.equal(o.unbuf, '1');
     assert.equal(o.nobc, '1');
-    assert.equal(o.flag, 1);
+    assert.equal(o.flag, true, 'sys.dont_write_bytecode (sys.flags only reflects -B or the env at startup)');
     assert.equal(o.path0, l.scripts);
   } finally {
     l.cleanup();
