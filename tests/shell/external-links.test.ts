@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAuthUrl, isPanelFrameUrl, isTwitchVodUrl } from '../../shell/external-links.ts';
+import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from '../../shell/external-links.ts';
 
 test('only /auth/ URLs of the live engine may open in the browser', () => {
   assert.equal(isAuthUrl('http://127.0.0.1:4790/auth/twitch'), true);
@@ -56,4 +56,20 @@ test('only Twitch VOD pages may open in the browser besides the logins', () => {
     'file:///C:/x',
     '',
   ]) assert.equal(isTwitchVodUrl(bad), false, bad);
+});
+
+test('any plain http(s) link opens in the system browser; everything else is refused', () => {
+  for (const ok of ['https://www.youtube.com/watch?v=1', 'http://example.com/a', 'https://www.twitch.tv/videos/1?t=1h2m3s', 'HTTPS://Example.com/']) assert.equal(isExternalBrowserUrl(ok), true, ok);
+  for (const bad of [
+    'javascript:alert(1)',
+    'file:///C:/Windows/notepad.exe',
+    'data:text/html,<b>x</b>',
+    'vbscript:x',
+    'https://user:pw@example.com/',
+    'https://user@example.com/',
+    'not a url',
+    '',
+    '//example.com/x',
+  ])
+    assert.equal(isExternalBrowserUrl(bad), false, bad);
 });

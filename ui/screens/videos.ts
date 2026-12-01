@@ -1,5 +1,5 @@
 import { clip, clipMediaUrl, EngineError } from '../api.ts';
-import { button, el } from '../dom.ts';
+import { button, el, externalLink } from '../dom.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import { createFeedback } from '../feedback.ts';
 import type { ScreenDef } from '../router.ts';
@@ -160,6 +160,7 @@ export const videosScreen: ScreenDef = {
     async function hideVideo(name: string): Promise<void> {
       const key = `hide:${name}`;
       if (!guard.begin(key)) return;
+      detail?.setBusy(true);
       try {
         const p = el('p', undefined, 'Remove ');
         p.append(el('b', undefined, name), ' from this list? The video file and its stats stay.');
@@ -172,12 +173,14 @@ export const videosScreen: ScreenDef = {
         toast(errText(e), true);
       } finally {
         guard.end(key);
+        detail?.setBusy(false);
       }
     }
 
     async function unlinkPost(name: string, platform: string): Promise<void> {
       const key = `unlink:${name}:${platform}`;
       if (!guard.begin(key)) return;
+      detail?.setBusy(true);
       try {
         await clip.post('/api/unlink', { video: name, platform });
         toast('Unlinked: it is back under unlinked posts');
@@ -187,6 +190,7 @@ export const videosScreen: ScreenDef = {
         toast(errText(e), true);
       } finally {
         guard.end(key);
+        detail?.setBusy(false);
       }
     }
 
@@ -299,13 +303,7 @@ export const videosScreen: ScreenDef = {
       const chip = el('span', `chip ${c.cls}`, c.text);
       if (c.title) chip.title = c.title;
       const out: Node[] = [chip];
-      if (c.href) {
-        const a = el('a', undefined, 'open');
-        a.href = c.href;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        out.push(document.createTextNode(' '), a);
-      }
+      if (c.href) out.push(document.createTextNode(' '), externalLink('open', c.href));
       if (c.extra) out.push(document.createTextNode(' '), el('span', `chip ${c.extra.cls}`, c.extra.text));
       return out;
     }
@@ -419,7 +417,7 @@ export const videosScreen: ScreenDef = {
       if (!guard.begin('day')) return;
       renderDay(true);
       try {
-        const p = el('p', undefined, `Approve ${picked.length} clip(s) of ${d.date}? Each one is published in Chrome at its slot. A clip you leave out moves to the next day's list.`);
+        const p = el('p', undefined, `Approve ${picked.length} clip(s) of ${d.date}? They are marked due at their slots. A Claude session with Chrome (the Clip Poster) publishes each one at its slot; with no such session open the posts wait. A clip you leave out moves to the next day's list.`);
         if (!(await ask([p], 'Approve'))) return;
         const r = obj(await clip.post<unknown>('/api/posting/day/approve', approveDayBody(d.date, picked)));
         toast(`Approved ${Array.isArray(r.clips) ? r.clips.length : picked.length} clip(s) for ${d.date}`);
@@ -528,6 +526,7 @@ export const videosScreen: ScreenDef = {
         }
         if (mine !== seq) return;
       }
+      if (s.status === 'fulfilled' && detail) detail.update(stats); // the open video's numbers follow the poll; its player stays
       render();
     }
 

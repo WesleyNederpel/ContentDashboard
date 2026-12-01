@@ -1,48 +1,46 @@
 import { clipMediaUrl } from '../api.ts';
 import { chart, destroyChart, token } from '../charts.ts';
-import { button, el } from '../dom.ts';
+import { button, el, externalLink } from '../dom.ts';
 import { markdownNodes } from '../markdown.ts';
-import { obj, safeUrl, str, type Obj } from './activity-model.ts';
+import { safeUrl } from '../url.ts';
+import { obj, str, type Obj } from './activity-model.ts';
 import { fmt, growthSeries, latestByPost, NAMES, PLATFORMS, videoStats, videoStatus, type StatsData } from './videos-model.ts';
 
 export type DetailHooks = {
-  /** Each hook is awaited; the detail's buttons stay disabled until it settles (one request at a time). */
-  close(): Promise<void> | void;
+  /** The screen's hooks guard themselves (one createPendingGuard for the whole screen); the detail only calls them. */
+  close(): void;
   hide(): Promise<void> | void;
   unlink(platform: string): Promise<void> | void;
 };
 
-export type Detail = { node: HTMLElement; /** Call once the node is in the page: the chart needs its parent's size. */ draw(): void; dispose(): void };
+export type Detail = {
+  node: HTMLElement;
+  /** Call once the node is in the page: the chart needs its parent's size. */
+  draw(): void;
+  /** The poll's newer numbers: the table and the chart follow; the player is left alone. */
+  update(stats: StatsData): void;
+  /** Buttons disabled while the screen's guard holds a request of this video. */
+  setBusy(busy: boolean): void;
+  dispose(): void;
+};
 
 const seriesColor = (p: string): string => token(p === 'tiktok' ? '--accent' : p === 'instagram' ? '--text-muted' : '--text');
 
 /** The detail of one video: player, numbers per platform, growth chart, log note and plan. `v` is `GET /api/videos/<name>`. */
-export function videoDetail(v: Obj, stats: StatsData, hooks: DetailHooks): Detail {
+export function videoDetail(v: Obj, initial: StatsData, hooks: DetailHooks): Detail {
+  let stats = initial;
+  let busy = false;
   const name = str(v.name);
   const root = el('div', 'video-detail');
-  const buttons: HTMLButtonElement[] = [];
-  let busy = false;
-  const guarded = (label: string, fn: () => Promise<void> | void, cls?: string): HTMLButtonElement => {
-    const b = button(label, () => {
-      if (busy) return;
-      busy = true;
-      for (const x of buttons) x.disabled = true;
-      void Promise.resolve()
-        .then(fn)
-        .catch(() => {}) // the hook reports its own failure
-        .finally(() => {
-          busy = false;
-          for (const x of buttons) x.disabled = false;
-        });
-    });
-    if (cls) b.className = cls;
-    buttons.push(b);
+  const make = (label: string, fn: () => unknown): HTMLButtonElement => {
+    const b = button(label, () => void fn());
+    b.disabled = busy;
     return b;
   };
 
   const toolbar = el('div', 'toolbar');
   const actions = el('span', 'actions');
-  actions.append(guarded('Remove from list', hooks.hide), guarded('Close', hooks.close));
+  actions.append(make('Remove from list', hooks.hide), make('Close', hooks.close));
   toolbar.append(el('h2', undefined, name), actions);
 
   const body = el('div', 'detail');
@@ -67,6 +65,8 @@ export function videoDetail(v: Obj, stats: StatsData, hooks: DetailHooks): Detai
   );
 
   const table = el('table', 'table');
+  const fillTable = (): void => {
+  table.replaceChildren();
   const head2 = el('tr');
   for (const [t, cls] of [['Platform', ''], ['Views', 'num'], ['Likes', 'num'], ['Comments', 'num'], ['Shares', 'num'], ['Updated', '']] as const) head2.append(el('th', cls, t));
   table.append(head2);
@@ -78,15 +78,8 @@ export function videoDetail(v: Obj, stats: StatsData, hooks: DetailHooks): Detai
     if (!r) {
       tr.append(first, Object.assign(el('td', 'muted', 'not linked'), { colSpan: 5 }));
     } else {
-      const url = safeUrl(r.url);
-      if (url) {
-        const a = el('a', undefined, 'open');
-        a.href = url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        first.append(' ', a);
-      }
-      if (obj(obj(stats.links[name])[p]).auto) first.append(' ', el('span', 'muted', 'linked automatically'), ' ', guarded('Unlink', () => hooks.unlink(p)));
+      if (safeUrl(r.url)) first.append(' ', externalLink('open', r.url));
+      if (obj(obj(stats.links[name])[p]).auto) first.append(' ', el('span', 'muted', 'linked automatically'), ' ', make('Unlink', () => hooks.unlink(p)));
       tr.append(
         first,
         el('td', 'num', fmt(r.views as number | null)),
@@ -98,6 +91,8 @@ export function videoDetail(v: Obj, stats: StatsData, hooks: DetailHooks): Detai
     }
     table.append(tr);
   }
+  };
+  fillTable();
   info.append(table);
 
   const canvasBox = el('div', 'chart');
@@ -118,9 +113,7 @@ export function videoDetail(v: Obj, stats: StatsData, hooks: DetailHooks): Detai
   body.append(info);
   root.append(toolbar, body);
 
-  return {
-    node: root,
-    draw() {
+  const draw = (): void => {
       const series = growthSeries(stats, name);
       chart(canvas, {
         type: 'line',
@@ -132,6 +125,19 @@ export function videoDetail(v: Obj, stats: StatsData, hooks: DetailHooks): Detai
           plugins: { legend: { display: series.length > 0 }, title: { display: !series.length, text: 'No snapshots for this video yet' } },
         },
       });
+  };
+
+  return {
+    node: root,
+    draw,
+    update(next) {
+      stats = next;
+      fillTable();
+      draw();
+    },
+    setBusy(b) {
+      busy = b;
+      for (const x of root.querySelectorAll('button')) x.disabled = b;
     },
     dispose() {
       destroyChart(canvas);

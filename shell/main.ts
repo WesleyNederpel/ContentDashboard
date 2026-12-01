@@ -11,7 +11,7 @@ import { engineOwner, portOwner, type PortOwner } from './ports.ts';
 import { clipProbe, liveProbe } from './probes.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
 import { readSettings, settingsFile } from './settings.ts';
-import { isAuthUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
+import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
 import { proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
 const startHidden = process.argv.includes('--hidden');
@@ -155,7 +155,7 @@ function createWindow(iconPath: string): BrowserWindow {
   // The embedded panel's login buttons open in the system browser (OAuth redirects to localhost:4790), and so do the
   // Activity screen's Twitch VOD links; nothing else opens.
   w.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAuthUrl(url) || isTwitchVodUrl(url)) void shell.openExternal(url);
+    if (isExternalBrowserUrl(url) || isAuthUrl(url) || isTwitchVodUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   w.webContents.on('will-frame-navigate', (event) => {

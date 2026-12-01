@@ -28,9 +28,6 @@ export function twitchAt(vod: string, t: number): string {
   return `https://www.twitch.tv/videos/${enc(vod)}?t=${Math.floor(n / 3600)}h${Math.floor((n % 3600) / 60)}m${n % 60}s`;
 }
 
-/** A link from the engine's data is only ever followed when it is http(s). */
-export const safeUrl = (u: unknown): string => (/^https?:\/\//i.test(str(u)) ? str(u) : '');
-
 // ---------------------------------------------------------------- streams and the list
 export type StreamItem = { vod: string; title: string; date: string; duration: number; status: string; warnings: string[]; candidates: number; running: boolean };
 

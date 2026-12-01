@@ -30,3 +30,9 @@ export function isPanelFrameUrl(url: string): boolean {
   const u = parse(url);
   return !!u && u.protocol === 'http:' && u.host === '127.0.0.1:4790';
 }
+
+/** Any plain web link a screen shows (a post, a VOD, a note): http(s) without credentials opens in the system browser. */
+export function isExternalBrowserUrl(url: string): boolean {
+  const u = parse(url);
+  return !!u && (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password;
+}

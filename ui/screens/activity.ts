@@ -1,6 +1,7 @@
 import { clip, clipMediaUrl, EngineError } from '../api.ts';
 import { chart, destroyChart, token, type ChartInstance } from '../charts.ts';
-import { button, el } from '../dom.ts';
+import { button, el, externalLink } from '../dom.ts';
+import { safeUrl } from '../url.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import { createFeedback } from '../feedback.ts';
 import type { ScreenDef, ScreenId } from '../router.ts';
@@ -21,7 +22,6 @@ import {
   processBody,
   processorView,
   resumeHere,
-  safeUrl,
   str,
   STREAM_KICK_MS,
   STREAM_POLL_MS,

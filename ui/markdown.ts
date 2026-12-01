@@ -1,5 +1,5 @@
-import { safeUrl } from './screens/activity-model.ts';
-import { el } from './dom.ts';
+import { el, externalLink } from './dom.ts';
+import { safeUrl } from './url.ts';
 
 /** The small Markdown subset of the log notes, as data: the DOM code builds nodes from it (never innerHTML). */
 export type Inline =
@@ -103,14 +103,8 @@ function inlineNodes(parts: Inline[]): Node[] {
         return el('code', undefined, p.text);
       case 'wiki':
         return el('span', 'muted', p.text);
-      case 'link': {
-        if (!p.href) return document.createTextNode(p.text);
-        const a = el('a', undefined, p.text);
-        a.href = p.href;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        return a;
-      }
+      case 'link':
+        return externalLink(p.text, p.href);
     }
   });
 }

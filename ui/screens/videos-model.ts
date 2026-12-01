@@ -1,5 +1,6 @@
 // What the Videos & Posting screen shows, as plain data: the screen turns it into nodes. Old code: engines/clip/dashboard/app.js (videos, posting queue).
-import { arr, obj, safeUrl, str, type Obj } from './activity-model.ts';
+import { safeUrl } from '../url.ts';
+import { arr, obj, str, type Obj } from './activity-model.ts';
 
 export const VIDEOS_POLL_MS = 15_000;
 
