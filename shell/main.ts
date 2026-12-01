@@ -12,6 +12,7 @@ import { clipProbe, liveProbe } from './probes.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
 import { readSettings, settingsFile } from './settings.ts';
 import { isAuthUrl, isPanelFrameUrl } from './external-links.ts';
+import { proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
 const startHidden = process.argv.includes('--hidden');
 let win: BrowserWindow | null = null;
@@ -176,6 +177,7 @@ if (!acquireSingleInstance(app, showWindow)) {
   void app.whenReady().then(() => {
     const iconPath = join(import.meta.dirname, '..', 'assets', 'icon.ico');
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
+    ipcMain.handle('engine:request', (_e, req: unknown) => proxyRequest(validated(req), { send: proxySend }));
     ipcMain.handle('engines:get', () => [...engineStatuses.values()]);
     win = createWindow(iconPath);
     startEngines();

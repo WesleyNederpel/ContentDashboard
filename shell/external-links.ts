@@ -8,10 +8,14 @@ function parse(url: string): URL | null {
   }
 }
 
-/** The panel's login buttons (`/auth/twitch`, `/auth/youtube`): the only URLs we hand to the system browser. */
+const CLIP_LOGIN_PATHS = new Set(['/tiktok/login', '/youtube/login']);
+
+/** The login buttons (live `/auth/...`, clip `/tiktok/login`, `/youtube/login`): the only URLs we hand to the system browser. */
 export function isAuthUrl(url: string): boolean {
   const u = parse(url);
-  return !!u && u.protocol === 'http:' && !u.username && !u.password && ENGINE_HOSTS.has(u.host) && u.pathname.startsWith('/auth/');
+  if (!u || u.protocol !== 'http:' || u.username || u.password) return false;
+  if (ENGINE_HOSTS.has(u.host)) return u.pathname.startsWith('/auth/');
+  return u.host === 'localhost:8765' && CLIP_LOGIN_PATHS.has(u.pathname);
 }
 
 /** Subframes (the embedded panel) may only load pages of the live engine itself. */

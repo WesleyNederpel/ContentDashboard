@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('streamApp', {
   updateStatus: (): Promise<{ state: string; error: string; notes: string }> => ipcRenderer.invoke('update:status'),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
   restartToUpdate: (): Promise<{ installed: boolean; reason: string }> => ipcRenderer.invoke('update:restart'),
+  engineRequest: (req: unknown): Promise<unknown> => ipcRenderer.invoke('engine:request', req),
   enginesStatus: (): Promise<EngineStatus[]> => ipcRenderer.invoke('engines:get'),
   onEnginesStatus: (cb: (engines: EngineStatus[]) => void): void => {
     ipcRenderer.on('engines:status', (_e, engines: EngineStatus[]) => cb(engines));

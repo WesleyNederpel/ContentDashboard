@@ -27,3 +27,17 @@ test('subframes may only navigate within the live engine origin', () => {
   assert.equal(isPanelFrameUrl('http://127.0.0.1:4791/'), false);
   assert.equal(isPanelFrameUrl('about:blank'), false);
 });
+
+test('the clip engine login pages open in the browser, its API does not', () => {
+  assert.equal(isAuthUrl('http://localhost:8765/tiktok/login'), true);
+  assert.equal(isAuthUrl('http://localhost:8765/youtube/login'), true);
+  for (const bad of [
+    'http://localhost:8765/api/settings',
+    'http://localhost:8765/tiktok/callback',
+    'http://localhost:8765/tiktok/loginx',
+    'http://127.0.0.1:8765/tiktok/login',
+    'https://localhost:8765/tiktok/login',
+    'http://localhost:8765@evil.example/tiktok/login',
+    'http://localhost:8766/tiktok/login',
+  ]) assert.equal(isAuthUrl(bad), false, bad);
+});
