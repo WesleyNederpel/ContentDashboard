@@ -40,3 +40,8 @@ test('a path without a dot gets an empty extension', () => {
   const r = libraryRows([{ kind: 'sfx', path: 'misc/readme', name: 'readme', size: 1 }], '')[0]!;
   assert.equal(r.ext, '');
 });
+
+test('the extension comes from the file name, not a dotted folder', () => {
+  const r = libraryRows([{ kind: 'overlays', path: 'v1.2/readme', name: 'readme', size: 1 }], '')[0]!;
+  assert.equal(r.ext, '');
+});

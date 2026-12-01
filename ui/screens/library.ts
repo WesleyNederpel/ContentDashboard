@@ -53,6 +53,7 @@ export const libraryScreen: ScreenDef = {
         (media as HTMLImageElement).alt = r.name;
       }
       media.addEventListener('error', () => {
+        if (!media.isConnected) return;
         media.remove();
         player.insertBefore(el('p', 'errors', `Could not play ${r.name}.`), close);
       });
@@ -102,6 +103,7 @@ export const libraryScreen: ScreenDef = {
         const d = await clip.get<unknown>('/api/library');
         if (mine !== seq) return;
         data = d;
+        tries = 0;
         pollError = null;
       } catch (e) {
         if (mine !== seq) return;
@@ -118,7 +120,6 @@ export const libraryScreen: ScreenDef = {
       enginesKnown = true;
       pollError = null;
       render();
-      tries = 0;
       if (shown) void load(); // the engine came back: try again if nothing is loaded yet
     };
     if (streamApp) {

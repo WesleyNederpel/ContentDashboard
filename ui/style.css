@@ -270,5 +270,6 @@ button.home-card { cursor: pointer; }
 .stats-screen td.actions { white-space: nowrap; }
 
 .library-player { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.library-player[hidden] { display: none; }
 .library-player img, .library-player video { max-width: 100%; max-height: 60vh; }
 .library-player audio { max-width: 100%; }
