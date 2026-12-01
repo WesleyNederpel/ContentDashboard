@@ -13,7 +13,7 @@ If PowerShell blocks a script, run it as `powershell -ExecutionPolicy Bypass -Fi
    half of `restart-autostart.ps1`; the supervisor first, otherwise it restarts the engine):
    ```powershell
    (Invoke-RestMethod http://127.0.0.1:4790/api/status).session   # must be empty: no stream is live
-   cd C:\Users\wesle\Documents\stream-end-credits
+   cd "$env:USERPROFILE\Documents\stream-end-credits"
    $supervise = Join-Path (Get-Location) 'scripts\supervise.ts'
    Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($supervise) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
    Get-NetTCPConnection -LocalPort 4790 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | Where-Object { (Get-Process -Id $_ -ErrorAction SilentlyContinue).ProcessName -eq 'node' } | ForEach-Object { Stop-Process -Id $_ -Force }
@@ -34,7 +34,7 @@ If PowerShell blocks a script, run it as `powershell -ExecutionPolicy Bypass -Fi
 
 6. **Rollback** (anything wrong): quit the app from the tray (Quit), which frees the port. Then:
    ```powershell
-   cd C:\Users\wesle\Documents\stream-end-credits
+   cd "$env:USERPROFILE\Documents\stream-end-credits"
    .\scripts\install-autostart.ps1
    .\scripts\restart-autostart.ps1
    ```
