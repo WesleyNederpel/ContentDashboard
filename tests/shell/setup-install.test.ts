@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import type { ChildProcess } from 'node:child_process';
 import {
+  createClipRestarter,
   createInstallGuard,
   installSteps,
   runInstall,
@@ -127,11 +128,12 @@ test('runInstall: ffmpeg winget failing with an exit code → error with the ffm
 test('runInstall: winget already installed (0x8A15002B, 0x8A150061 as int32) counts as success', async () => {
   assert.equal(0x8a15002b | 0, -1978335189);
   assert.equal(0x8a150061 | 0, -1978335135);
-  for (const code of [-1978335189, -1978335135]) {
+  // Node reports winget's exit code unsigned (2316632107 = 0x8A15002B); both forms must match.
+  for (const code of [2316632107, 2316632161, -1978335189, -1978335135]) {
     assert.deepEqual(await runInstall('python', deps({ run: async () => ({ code }) })), { ok: true, restartClip: true }, String(code));
     assert.deepEqual(await runInstall('ffmpeg', deps({ run: async () => ({ code }) })), { ok: true, restartClip: true }, String(code));
   }
-  const pip = await runInstall('packages', deps({ run: async () => ({ code: -1978335189 }) }));
+  const pip = await runInstall('packages', deps({ run: async () => ({ code: 2316632107 }) }));
   assert.equal(pip.ok, false, 'only winget steps get the already-installed codes');
 });
 
@@ -141,8 +143,8 @@ test('runInstall: packages while the clip engine is busy → waits, nothing run'
   assert.deepEqual(d.runs, []);
 });
 
-test('runInstall: python, gpu and whisper also wait for the clip job; voice does not', async () => {
-  for (const id of ['python', 'gpu', 'whisper'] as const) {
+test('runInstall: python, ffmpeg, gpu and whisper also wait for the clip job; voice does not', async () => {
+  for (const id of ['python', 'ffmpeg', 'gpu', 'whisper'] as const) {
     const d = deps({ clipBusy: async () => true, ctx: { python: PY, nvidia: true, home: HOME } });
     assert.equal((await runInstall(id, d)).ok, false, id);
     assert.deepEqual(d.runs, [], id);
@@ -326,4 +328,74 @@ test('spawnRun: past the timeout the child is killed and the run rejects ETIMEDO
   assert.equal(child.killed_, false, 'not just the direct child');
   assert.equal(ms, INSTALL_TIMEOUT_MS);
   assert.deepEqual(lines, ['Downloading model.bin']);
+});
+
+/** A clip restarter with a scripted probe and a manual timer. */
+function restarter(busyAnswers: boolean[]) {
+  const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+  let restarts = 0;
+  let probes = 0;
+  const r = createClipRestarter({
+    clipIdle: async () => ({ busy: busyAnswers[Math.min(probes++, busyAnswers.length - 1)]! }),
+    restart: () => void restarts++,
+    setTimer: (fn, ms) => (timers.push({ fn, ms, cleared: false }), timers.length - 1),
+    clearTimer: (h) => void (timers[h as number]!.cleared = true),
+  });
+  const fire = async () => {
+    const t = timers.find((x) => !x.cleared);
+    assert.ok(t, 'a timer is pending');
+    t.cleared = true;
+    t.fn();
+    await new Promise((res) => setImmediate(res));
+  };
+  return { r, timers, fire, restarts: () => restarts, probes: () => probes };
+}
+
+test('createClipRestarter: idle → restarts at once, no timer', async () => {
+  const t = restarter([false]);
+  await t.r.request();
+  assert.equal(t.restarts(), 1);
+  assert.equal(t.timers.length, 0);
+});
+
+test('createClipRestarter: busy → no restart, re-checked every 30 s, then exactly one restart when idle', async () => {
+  const t = restarter([true, true, false]);
+  await t.r.request();
+  assert.equal(t.restarts(), 0);
+  assert.equal(t.timers.length, 1);
+  assert.equal(t.timers[0]!.ms, 30_000);
+  await t.fire();
+  assert.equal(t.restarts(), 0, 'still busy');
+  assert.equal(t.timers.length, 2);
+  await t.fire();
+  assert.equal(t.restarts(), 1);
+  assert.equal(t.timers.filter((x) => !x.cleared).length, 0, 'no timer left after the restart');
+});
+
+test('createClipRestarter: a second request while one waits stacks no timer and restarts once', async () => {
+  const t = restarter([true, false]);
+  await t.r.request();
+  await t.r.request();
+  assert.equal(t.timers.length, 1, 'one timer only');
+  assert.equal(t.probes(), 1, 'the waiting request is not probed again');
+  await t.fire();
+  assert.equal(t.restarts(), 1);
+  await t.r.request();
+  assert.equal(t.restarts(), 2, 'a later install restarts again');
+});
+
+test('createClipRestarter: a failing probe counts as busy', async () => {
+  let restarts = 0;
+  const timers: Array<() => void> = [];
+  const r = createClipRestarter({
+    clipIdle: async () => {
+      throw new Error('down');
+    },
+    restart: () => void restarts++,
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: () => {},
+  });
+  await r.request();
+  assert.equal(restarts, 0);
+  assert.equal(timers.length, 1);
 });

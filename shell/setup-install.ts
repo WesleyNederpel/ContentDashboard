@@ -34,11 +34,12 @@ const TWITCH_DL_API = 'https://api.github.com/repos/lay295/TwitchDownloader/rele
 // Windows' own bsdtar (it unzips); never a Git-for-Windows GNU tar that happens to be on PATH.
 const TAR = process.env['SystemRoot'] ? join(process.env['SystemRoot'], 'System32', 'tar.exe') : 'tar';
 
-/** Installs that use Python wait while the clip engine is busy (the same rule as app updates). */
-const USES_PYTHON: ReadonlySet<SetupId> = new Set(['python', 'packages', 'gpu', 'whisper']);
+/** Installs that touch what the clip engine runs on wait while it is busy (the same rule as app updates). */
+const WAITS_FOR_CLIP: ReadonlySet<SetupId> = new Set(['python', 'ffmpeg', 'packages', 'gpu', 'whisper']);
 const NEEDS_PYTHON: ReadonlySet<SetupId> = new Set(['packages', 'gpu', 'whisper']);
 const RESTART_CLIP: ReadonlySet<SetupId> = new Set(['python', 'ffmpeg', 'packages', 'gpu']);
-// winget "already installed" / "no newer version" (0x8A15002B, 0x8A150061), as the signed int32 exit codes Node reports.
+// winget "already installed" / "no newer version" (0x8A15002B, 0x8A150061) as signed int32. Node reports the exit code
+// unsigned (2316632107), so compare `code | 0`.
 const WINGET_ALREADY_INSTALLED: ReadonlySet<number> = new Set([0x8a15002b | 0, 0x8a150061 | 0]);
 const MANUAL_URL: Partial<Record<SetupId, string>> = { python: PYTHON_DOWNLOAD_URL, ffmpeg: FFMPEG_DOWNLOAD_URL };
 
@@ -95,7 +96,7 @@ async function runStep(step: InstallStep, deps: InstallDeps): Promise<void> {
       if (e.code === 'ENOENT') throw new StepError(step.file === 'winget' ? 'winget is not available' : `${basename(step.file)} could not start`);
       throw new StepError(e.message);
     }
-    if (code !== 0 && !(step.file === 'winget' && WINGET_ALREADY_INSTALLED.has(code))) throw new StepError(`failed (exit code ${code})`);
+    if (code !== 0 && !(step.file === 'winget' && WINGET_ALREADY_INSTALLED.has(code | 0))) throw new StepError(`failed (exit code ${code})`);
     return;
   }
   if (step.kind === 'download') {
@@ -127,7 +128,7 @@ async function runStep(step: InstallStep, deps: InstallDeps): Promise<void> {
 
 /** Installs one setup item. Never throws: every failure is `{ ok: false, error }` (python/ffmpeg also name the manual download). */
 export async function runInstall(id: SetupId, deps: InstallDeps): Promise<InstallResult> {
-  if (USES_PYTHON.has(id) && (await deps.clipBusy())) return { ok: false, error: 'waits for the clip job to finish' };
+  if (WAITS_FOR_CLIP.has(id) && (await deps.clipBusy())) return { ok: false, error: 'waits for the clip job to finish' };
   if (NEEDS_PYTHON.has(id) && !deps.ctx.python) return { ok: false, error: 'needs Python 3.12 first' };
   try {
     for (const step of installSteps(id, deps.ctx)) await runStep(step, deps);
@@ -217,4 +218,49 @@ export function spawnRun(
         resolve({ code: code ?? -1 });
       });
     });
+}
+
+export const CLIP_RESTART_RETRY_MS = 30_000;
+
+export interface ClipRestarterDeps {
+  clipIdle(): Promise<{ busy: boolean }>;
+  /** Runs the restart (through clipQueue in main). */
+  restart(): void;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(h: unknown): void;
+}
+
+/**
+ * The clip engine restart after an install: at once when the clip engine is idle, else re-checked every 30 s until it is
+ * (a failing probe counts as busy). A request while one already waits adds nothing: one pending check at most.
+ */
+export function createClipRestarter(deps: ClipRestarterDeps): { request(): Promise<void> } {
+  let pending = false;
+  let timer: unknown = null;
+  const attempt = async (): Promise<void> => {
+    let busy = true;
+    try {
+      busy = (await deps.clipIdle()).busy;
+    } catch {
+      // unreadable: treat as busy
+    }
+    if (busy) {
+      timer = deps.setTimer(() => {
+        timer = null;
+        void attempt();
+      }, CLIP_RESTART_RETRY_MS);
+      return;
+    }
+    if (timer !== null) deps.clearTimer(timer);
+    timer = null;
+    pending = false;
+    deps.restart();
+  };
+  return {
+    async request() {
+      if (pending) return;
+      pending = true;
+      await attempt();
+    },
+  };
 }

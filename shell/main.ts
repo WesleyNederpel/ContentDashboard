@@ -13,7 +13,7 @@ import { clipProbe, liveProbe } from './probes.ts';
 import { applyStreamsRole, streamsOn } from './roles.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT, REAL_EXEC } from './python.ts';
 import { checkSetup, hasNvidia, isSetupId, whichOnPath, type SetupDeps } from './setup-check.ts';
-import { createInstallGuard, runInstall, spawnRun, type InstallResult } from './setup-install.ts';
+import { createClipRestarter, createInstallGuard, runInstall, spawnRun, type InstallResult } from './setup-install.ts';
 import { downloadFile, httpsGet } from './download.ts';
 import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
@@ -227,6 +227,13 @@ function setupDeps(): SetupDeps {
 }
 
 const installGuard = createInstallGuard();
+// After an install the clip engine restarts only while it is idle (re-checked every 30 s): never in the middle of a render.
+const clipRestarter = createClipRestarter({
+  clipIdle: () => clipIdle(),
+  restart: () => void clipQueue.run(doRestartClipEngine),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+});
 
 /** One Install button press: one install at a time; output lines go to the window; python/ffmpeg/packages/gpu restart the clip engine after. */
 function installSetup(id: unknown): Promise<InstallResult> {
@@ -243,7 +250,7 @@ function installSetup(id: unknown): Promise<InstallResult> {
       },
       ctx: { ...(py.ok ? { python: py.path } : {}), nvidia, home: app.getPath('home') },
     });
-    if (result.ok && result.restartClip) void clipQueue.run(doRestartClipEngine);
+    if (result.ok && result.restartClip) void clipRestarter.request();
     return result;
   });
 }
