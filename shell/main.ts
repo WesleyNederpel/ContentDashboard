@@ -18,6 +18,7 @@ import { downloadFile, httpsGet } from './download.ts';
 import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
 import { createSerialQueue } from './serial-queue.ts';
+import { fillStreamerRecord } from './streamer-record.ts';
 import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
 import { BAD_SENDER, isMainFrame, proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
@@ -63,12 +64,25 @@ function launchEngine(spec: EngineSpec, owner: () => Promise<PortOwner>): Engine
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     log,
     onChange: (status) => {
+      const was = engineStatuses.get(status.name)?.state;
       engineStatuses.set(status.name, status);
       sendEnginesStatus();
+      if (status.name === 'clip' && status.state === 'running' && was !== 'running') void fillStreamer();
     },
   });
   engines.push(handle);
   return handle;
+}
+
+// A PC that streams but never touched the switch (the home PC: on by default) still names itself in the synced `streamer`
+// record, so the other PC's Live screen can say where Live runs. A failure is logged once: the record is only a hint.
+let streamerWarned = false;
+async function fillStreamer(): Promise<void> {
+  const r = await fillStreamerRecord(streamsOn(readSettings(settingsFile(app.getPath('userData')))), fetch);
+  if (r.result === 'failed' && !streamerWarned) {
+    streamerWarned = true;
+    console.warn('[engine:clip] could not record this PC as the streamer', r.error);
+  }
 }
 
 const appPaths = (): AppPaths => ({ isPackaged: app.isPackaged, appPath: app.getAppPath(), execPath: process.execPath });
