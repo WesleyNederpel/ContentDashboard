@@ -18,6 +18,8 @@ export type HomeInput = {
   discord: ({ on?: boolean; status?: string } & Record<string, unknown>) | null;
   review: { state?: string }[] | null;
   posting: ({ clips?: { name: string; slot?: string | null; slot_at?: string | null; [k: string]: unknown }[] } & Record<string, unknown>) | null;
+  /** The setup check's problem line (`setupSummary`); null/absent = nothing missing. */
+  setupSummary?: string | null;
   /** Epoch ms; for tests. */
   now?: number;
 };
@@ -137,5 +139,6 @@ export function homeBoard(input: HomeInput): HomeCard[] {
   } else if (clipStatus?.state === 'off' && clipStatus.reason === 'not configured') {
     cards.push({ id: 'setup', title: 'Setup', value: 'Choose the ClipEditor folder', tone: 'warn', goTo: 'settings' });
   }
+  if (input.setupSummary) cards.push({ id: 'setup', title: 'Setup', value: input.setupSummary, tone: 'warn', goTo: 'settings' });
   return cards;
 }

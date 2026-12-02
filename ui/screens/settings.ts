@@ -4,8 +4,10 @@ import type { EngineStatusLike } from '../engine-labels.ts';
 import { createFeedback } from '../feedback.ts';
 import type { ScreenDef } from '../router.ts';
 import { streamApp, type StreamAppApi } from '../streamapp.ts';
-import { obj, type Obj } from './activity-model.ts';
+import { obj, processorView, type Obj } from './activity-model.ts';
 import { createPendingGuard, reviewEngineMessage } from './review-model.ts';
+import type { SetupId, SetupItem } from '../../shell/setup-check.ts';
+import { clipsRole, setupRows, type Roles } from './setup-model.ts';
 import { browserBody, clipFolderText, discordView, donolinkView, keyBody, keyForm, KEY_PLATFORMS, type KeyFormView, type KeyPlatform } from './settings-model.ts';
 
 const STATE_TEXT: Record<string, string> = {
@@ -126,6 +128,7 @@ export const settingsScreen: ScreenDef = {
     root.append(el('h1', undefined, 'Settings'));
     const api = streamApp;
     if (!api) return { show() {}, hide() {} };
+    const bridge: StreamAppApi = api;
     const feedback = createFeedback();
     const { toast, confirm: ask } = feedback;
     const screen = el('div', 'settings-screen');
@@ -156,16 +159,181 @@ export const settingsScreen: ScreenDef = {
           pick.disabled = false;
         });
     });
-    pcBox.append(el('h2', undefined, 'This PC'), el('p', 'muted small-text', 'ClipEditor folder (the data folder of the clip engine on this PC):'), folderText, pick, folderNote);
+    // Roles: Streams (live engine) and Clips (processor).
+    const roles: Roles = { streams: true, clips: true };
+    const STREAMS_NOTE = 'Runs the live engine: credits and chat overlay for OBS.';
+    const streamsInput = el('input');
+    streamsInput.type = 'checkbox';
+    const streamsLabel = el('label', 'switch');
+    streamsLabel.append(streamsInput, el('b', undefined, 'Streams'));
+    const streamsNote = el('p', 'muted small-text', STREAMS_NOTE);
+    const clipsInput = el('input');
+    clipsInput.type = 'checkbox';
+    clipsInput.disabled = true;
+    const clipsLabel = el('label', 'switch');
+    clipsLabel.append(clipsInput, el('b', undefined, 'Clips'));
+    const clipsNote = el('p', 'muted small-text');
+    let clipRunning = false;
+    let clipSettings: unknown = null;
+    let clipWhy = '';
+
+    const renderClips = (): void => {
+      const v = processorView(clipSettings);
+      clipsInput.checked = v.checked;
+      clipsInput.disabled = !clipRunning || v.disabled || guard.keys.has('clips');
+      clipsNote.textContent = clipRunning ? v.note : clipWhy || 'The clip engine is not running.';
+    };
+    const loadClipRole = async (): Promise<void> => {
+      if (!clipRunning) return renderClips();
+      try {
+        clipSettings = await clip.get<unknown>('/api/settings');
+        const o = obj(clipSettings);
+        roles.clips = clipsRole(obj(o.streams).processor, o.this_pc);
+      } catch {
+        // keep what we knew
+      }
+      renderClips();
+      renderSetup();
+    };
+    clipsInput.addEventListener('change', () => {
+      const want = clipsInput.checked;
+      if (!guard.begin('clips')) return;
+      clipsInput.disabled = true;
+      void (async () => {
+        try {
+          const { this_pc, ...streamSettings } = await clip.post<Obj>('/api/streams/settings', { processor: want });
+          clipSettings = { ...obj(clipSettings), streams: streamSettings, this_pc };
+          roles.clips = clipsRole(streamSettings.processor, this_pc);
+          toast(want ? 'This PC now processes new streams' : 'Automatic processing is off');
+        } catch (e) {
+          toast(errText(e), true);
+        } finally {
+          guard.end('clips');
+          renderClips();
+          renderSetup();
+        }
+      })();
+    });
+    streamsInput.addEventListener('change', () => {
+      const want = streamsInput.checked;
+      if (!guard.begin('streams')) return;
+      streamsInput.disabled = true;
+      void (async () => {
+        try {
+          const r = await api.setStreams(want);
+          if (!r.applied && r.reason === 'live') streamsNote.textContent = 'Live now: switches off after the stream.';
+          else if (!r.applied) {
+            streamsInput.checked = !want;
+            streamsNote.textContent = r.reason ?? 'Could not change it.';
+          } else streamsNote.textContent = STREAMS_NOTE;
+          roles.streams = streamsInput.checked;
+          // The other PC only reads this as a hint; a failure does not matter.
+          if (clipRunning && (r.applied || r.reason === 'live')) void clip.post('/api/streams/settings', { streamer: want }).catch(() => {});
+        } catch (e) {
+          streamsInput.checked = !want;
+          toast(errText(e), true);
+        } finally {
+          guard.end('streams');
+          streamsInput.disabled = false;
+        }
+      })();
+    });
+
+    // Setup check
+    const setupBox = el('div', 'setup-check');
+    const setupList = el('div', 'rows');
+    const setupMsg = el('p', 'muted small-text');
+    const again = button('Check again', () => void runCheck());
+    let setupItems: SetupItem[] = [];
+    let installing: SetupId | null = null;
+    const lines = new Map<SetupId, string[]>();
+    const failures = new Map<SetupId, { error: string; manualUrl?: string }>();
+    api.onSetupLine(({ id, line }) => {
+      lines.set(id, [...(lines.get(id) ?? []), line].slice(-5));
+      if (installing === id) renderSetup();
+    });
+    setupBox.append(el('h3', undefined, 'Setup check'), setupMsg, setupList, again);
+
+    function renderSetup(): void {
+      setupList.replaceChildren();
+      for (const r of setupRows(setupItems, roles)) {
+        const row = el('div', `row setup-row${r.muted ? ' muted' : ''}`);
+        row.dataset.setup = r.id;
+        const left = el('div');
+        left.append(el('div', 'name', r.label), el('div', 'detail', r.detail));
+        const fail = failures.get(r.id);
+        if (fail) {
+          left.append(el('div', 'detail errors', fail.error));
+          if (fail.manualUrl) left.append(externalLink('Install by hand', fail.manualUrl));
+        }
+        const out = lines.get(r.id);
+        if (out?.length) left.append(el('pre', 'muted small-text', out.join('\n')));
+        const right = el('div', 'value');
+        right.append(chip(r.state === 'ok' ? 'OK' : r.state === 'missing' ? 'Missing' : 'Not needed', r.state === 'ok' ? 'ok' : r.state === 'missing' ? 'warn' : 'off'));
+        if (r.action === 'install') {
+          const b = button(installing === r.id ? 'Installing...' : 'Install', () => void install(r.id));
+          b.disabled = installing !== null;
+          right.append(b);
+        } else if (r.action === 'manual' && r.manualUrl) right.append(externalLink('Install by hand', r.manualUrl));
+        row.append(left, right);
+        setupList.append(row);
+      }
+      again.disabled = installing !== null;
+    }
+    async function runCheck(): Promise<void> {
+      setupMsg.textContent = 'Checking...';
+      try {
+        setupItems = await bridge.setupCheck();
+        setupMsg.textContent = '';
+      } catch (e) {
+        setupMsg.textContent = errText(e);
+      }
+      renderSetup();
+    }
+    async function install(id: SetupId): Promise<void> {
+      if (installing) return;
+      installing = id;
+      lines.delete(id);
+      failures.delete(id);
+      renderSetup();
+      try {
+        const r = await bridge.setupInstall(id);
+        if (!r.ok) failures.set(id, { error: r.error, ...(r.manualUrl ? { manualUrl: r.manualUrl } : {}) });
+        else lines.delete(id);
+      } catch (e) {
+        failures.set(id, { error: errText(e) });
+      }
+      installing = null;
+      await runCheck();
+    }
+
+    pcBox.append(
+      el('h2', undefined, 'This PC'),
+      streamsLabel,
+      streamsNote,
+      clipsLabel,
+      clipsNote,
+      el('p', 'muted small-text', 'ClipEditor folder (the data folder of the clip engine on this PC):'),
+      folderText,
+      pick,
+      folderNote,
+      setupBox,
+    );
     const showFolder = (): void => {
       api
         .settingsGet()
         .then((s) => {
           folderText.textContent = s.clipData ?? 'Not set';
+          if (!guard.keys.has('streams')) {
+            streamsInput.checked = s.streams;
+            roles.streams = s.streams;
+          }
         })
         .catch(() => {
           folderText.textContent = 'Unknown';
         });
+      void loadClipRole();
+      if (!installing) void runCheck();
     };
 
     // ------------------------------------------------------------ Keys, Discord, Browser posting
@@ -390,13 +558,18 @@ export const settingsScreen: ScreenDef = {
       const c = engines.find((e) => e.name === 'clip');
       const l = engines.find((e) => e.name === 'live');
       const nowClip = c?.state === 'running';
+      clipRunning = nowClip;
+      clipWhy = reviewEngineMessage(engines, { inSettings: true }) ?? '';
       const nowLive = l?.state === 'running';
       // The clip half says why it is unavailable; the folder picker above is the way out of "not configured".
       clipMsg.hidden = nowClip;
       const why = reviewEngineMessage(engines, { inSettings: true });
       clipMsg.textContent = why ? `${why} Keys, Discord and Browser posting need it.` : '';
       for (const part of clipParts) part.hidden = !nowClip;
-      if (nowClip && !clipUp) void loadClip();
+      if (nowClip && !clipUp) {
+        void loadClip();
+        void loadClipRole();
+      } else renderClips();
       if (!nowLive) {
         donoBox.replaceChildren(el('h3', undefined, 'DonoLink'), el('p', 'errors', `The live engine is not running.${l?.reason ? ` ${l.reason}` : ''}`));
       } else if (!liveUp) void loadLive();

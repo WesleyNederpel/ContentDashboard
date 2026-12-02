@@ -147,3 +147,12 @@ test('engines card: off without a reason (switched off on purpose) stays quiet',
   assert.equal(c.value, 'All running');
   assert.equal(homeBoard({ ...base, engines: [running[0], { name: 'clip', state: 'off' }] }).some((x) => x.id === 'setup'), false);
 });
+
+test('setup problems card appears only with a summary', () => {
+  assert.equal(homeBoard(base).some((c) => c.id === 'setup'), false);
+  const c = card({ ...base, setupSummary: '2 setup items missing for clips' }, 'setup');
+  assert.equal(c.value, '2 setup items missing for clips');
+  assert.equal(c.tone, 'warn');
+  assert.equal(c.goTo, 'settings');
+  assert.equal(homeBoard({ ...base, setupSummary: null }).some((c) => c.id === 'setup'), false);
+});

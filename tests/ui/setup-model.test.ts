@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupRows, setupSummary, clipsRole, type Roles } from '../../ui/screens/setup-model.ts';
+import type { SetupItem } from '../../shell/setup-check.ts';
+
+const ok = (id: SetupItem['id']): SetupItem => ({ id, label: id, state: 'ok', detail: 'fine', installable: false });
+const items: SetupItem[] = [
+  ok('python'),
+  { id: 'packages', label: 'Python packages', state: 'missing', detail: 'faster-whisper missing', installable: true },
+  { id: 'voice', label: 'Voice model', state: 'missing', detail: 'copy it by hand', installable: false },
+  { id: 'ffmpeg', label: 'ffmpeg', state: 'missing', detail: 'not found', installable: false, manualUrl: 'https://www.gyan.dev/ffmpeg/builds/' },
+  { id: 'gpu', label: 'GPU', state: 'not_needed', detail: 'no NVIDIA card', installable: false },
+];
+const on: Roles = { streams: true, clips: true };
+const off: Roles = { streams: true, clips: false };
+
+test('summary counts missing items for clips', () => {
+  assert.equal(setupSummary([ok('python'), items[1]], on), '1 setup item missing for clips');
+  assert.equal(setupSummary(items, on), '3 setup items missing for clips');
+});
+
+test('summary is null when nothing is missing or clips is off', () => {
+  assert.equal(setupSummary([ok('python'), items[4]], on), null);
+  assert.equal(setupSummary(items, off), null);
+});
+
+test('with clips off every row is muted with the suffix', () => {
+  const rows = setupRows(items, off);
+  assert.ok(rows.every((r) => r.muted && r.detail.endsWith(' (only needed for clips)')));
+  assert.equal(setupRows(items, on).some((r) => r.muted), false);
+});
+
+test('row actions: install, manual, none', () => {
+  const rows = Object.fromEntries(setupRows(items, on).map((r) => [r.id, r]));
+  assert.equal(rows.packages.action, 'install');
+  assert.equal(rows.voice.action, null);
+  assert.equal(rows.ffmpeg.action, 'manual');
+  assert.equal(rows.python.action, null);
+  assert.equal(setupRows([{ ...items[3], installable: true }], on)[0].action, 'install');
+});
+
+test('clipsRole compares processor and this PC case-insensitively', () => {
+  assert.equal(clipsRole('wesley-pc', 'WESLEY-PC'), true);
+  assert.equal(clipsRole('OTHER', 'WESLEY-PC'), false);
+  assert.equal(clipsRole('', ''), false);
+  assert.equal(clipsRole(undefined, 'X'), false);
+});

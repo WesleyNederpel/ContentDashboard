@@ -4,6 +4,7 @@ import type { EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenDef, ScreenId } from '../router.ts';
 import { streamApp } from '../streamapp.ts';
 import { homeBoard, type HomeCard, type HomeInput } from './home-model.ts';
+import { clipsRole, setupSummary } from './setup-model.ts';
 
 const POLL_MS = 10_000;
 
@@ -19,12 +20,14 @@ export function createHomeScreen(goTo: (id: ScreenId) => void): ScreenDef {
 
       let engines: EngineStatusLike[] = [];
       let answers: Omit<HomeInput, 'engines'> = { live: null, claude: null, discord: null, review: null, posting: null };
+      let setupLine: string | null = null;
+      let setupSeq = 0;
       let timer: ReturnType<typeof setInterval> | undefined;
       let seq = 0;
 
       const render = (): void => {
         cards.replaceChildren();
-        for (const c of homeBoard({ engines, ...answers })) cards.append(cardNode(c, goTo));
+        for (const c of homeBoard({ engines, ...answers, setupSummary: setupLine })) cards.append(cardNode(c, goTo));
       };
 
       const poll = async (): Promise<void> => {
@@ -41,6 +44,24 @@ export function createHomeScreen(goTo: (id: ScreenId) => void): ScreenDef {
         if (mine !== seq) return; // a newer poll started meanwhile
         answers = { live: liveStatus, claude, discord, review: Array.isArray(review) ? review : null, posting };
         render();
+      };
+
+      // The setup check runs the probes, so it is asked on show, not on every poll.
+      const checkSetup = async (): Promise<void> => {
+        if (!streamApp) return;
+        const mine = ++setupSeq;
+        try {
+          const [items, own] = await Promise.all([streamApp.setupCheck(), streamApp.settingsGet()]);
+          let clips = true; // unknown (clip engine down): show every problem
+          if (engines.find((e) => e.name === 'clip')?.state === 'running') {
+            const s = await clip.get<{ this_pc?: string; streams?: { processor?: string } }>('/api/settings');
+            clips = clipsRole(s.streams?.processor, s.this_pc);
+          }
+          if (mine === setupSeq) setupLine = setupSummary(items, { streams: own.streams, clips });
+        } catch {
+          if (mine === setupSeq) setupLine = null;
+        }
+        if (mine === setupSeq) render();
       };
 
       const onEngines = (list: EngineStatusLike[]): void => {
@@ -62,12 +83,14 @@ export function createHomeScreen(goTo: (id: ScreenId) => void): ScreenDef {
       return {
         show() {
           void poll();
+          void checkSetup();
           timer = setInterval(() => void poll(), POLL_MS);
         },
         hide() {
           if (timer) clearInterval(timer);
           timer = undefined;
           seq++; // drop an answer still on its way
+          setupSeq++;
         },
       };
     },

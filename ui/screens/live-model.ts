@@ -18,3 +18,11 @@ export function liveEngineMessage(engines: EngineStatusLike[]): string | null {
   const { label, reason } = engineCardText(live);
   return `The live engine is not running (${label.toLowerCase()}${reason ? `: ${reason}` : ''}). The panel comes back by itself when it starts.`;
 }
+
+/** Why Live is not here when streams is off on this PC; null when streams is on. */
+export function liveOffText(streamsOn: boolean, streamer: string, thisPc: string): string | null {
+  if (streamsOn) return null;
+  const s = streamer.trim().toUpperCase();
+  if (s && s !== thisPc.trim().toUpperCase()) return `Live runs on ${s}. Switch streams on in Settings → This PC to run it here.`;
+  return 'Streams is off on this PC. Switch it on in Settings → This PC.';
+}

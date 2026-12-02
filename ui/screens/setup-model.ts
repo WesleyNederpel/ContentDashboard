@@ -1,0 +1,38 @@
+import type { SetupItem } from '../../shell/setup-check.ts';
+
+export type Roles = { streams: boolean; clips: boolean };
+export type SetupRow = {
+  id: SetupItem['id'];
+  label: string;
+  state: SetupItem['state'];
+  detail: string;
+  action: 'install' | 'manual' | null;
+  manualUrl?: string;
+  muted: boolean;
+};
+
+/** `clips` role = this PC is the processor (the engine's own rule: names compared case-insensitively). */
+export function clipsRole(processor: unknown, thisPc: unknown): boolean {
+  const p = typeof processor === 'string' ? processor.trim().toUpperCase() : '';
+  const me = typeof thisPc === 'string' ? thisPc.trim().toUpperCase() : '';
+  return !!p && p === me;
+}
+
+export function setupRows(items: SetupItem[], roles: Roles): SetupRow[] {
+  return items.map((i) => ({
+    id: i.id,
+    label: i.label,
+    state: i.state,
+    detail: roles.clips ? i.detail : `${i.detail} (only needed for clips)`,
+    action: i.installable ? 'install' : i.manualUrl ? 'manual' : null,
+    ...(i.manualUrl ? { manualUrl: i.manualUrl } : {}),
+    muted: !roles.clips,
+  }));
+}
+
+/** The Home problem line; null when nothing is missing for the roles that are on. */
+export function setupSummary(items: SetupItem[], roles: Roles): string | null {
+  if (!roles.clips) return null;
+  const n = items.filter((i) => i.state === 'missing').length;
+  return n ? `${n} setup ${n === 1 ? 'item' : 'items'} missing for clips` : null;
+}

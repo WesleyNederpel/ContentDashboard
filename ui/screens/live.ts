@@ -5,12 +5,12 @@ import { TABS, TAB_LABELS, type TabId } from '../../engines/live/web/panel/model
 import { showStatus, type ConnectButton } from '../../engines/live/web/panel/status-tab.ts';
 import { showStyle } from '../../engines/live/web/panel/style-tab.ts';
 import { showTest } from '../../engines/live/web/panel/test-tab.ts';
-import { liveFetch } from '../api.ts';
+import { clip, liveFetch } from '../api.ts';
 import { button, el } from '../dom.ts';
 import type { EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenDef } from '../router.ts';
 import { streamApp } from '../streamapp.ts';
-import { LIVE_BASE, liveEngineMessage, obsUrls } from './live-model.ts';
+import { LIVE_BASE, liveEngineMessage, liveOffText, obsUrls } from './live-model.ts';
 
 /** Login buttons open the engine's own auth page; the shell hands those URLs to the system browser. */
 const connectButton: ConnectButton = (label, authPath) => {
@@ -94,8 +94,35 @@ export const liveScreen: ScreenDef = {
     }
     markTab();
 
-    const onEngines = (engines: EngineStatusLike[]): void => {
-      const text = liveEngineMessage(engines);
+    let offText: string | null = null;
+    let lastEngines: EngineStatusLike[] = [];
+    // Switched off on purpose (streams off on this PC): say where Live runs instead.
+    const lookupOff = async (engines: EngineStatusLike[]): Promise<void> => {
+      const l = engines.find((e) => e.name === 'live');
+      if (!streamApp || l?.state !== 'off' || !l.reason?.startsWith('streams is off')) {
+        offText = null;
+        return;
+      }
+      let streamer = '';
+      let thisPc = '';
+      try {
+        if (engines.find((e) => e.name === 'clip')?.state === 'running') {
+          const s = await clip.get<{ this_pc?: string; streams?: { streamer?: string } }>('/api/settings');
+          streamer = s.streams?.streamer ?? '';
+          thisPc = s.this_pc ?? '';
+        }
+      } catch {
+        // fall back to the plain text
+      }
+      offText = liveOffText(false, streamer, thisPc);
+      if (lastEngines === engines) onEngines(engines, true);
+    };
+
+    const onEngines = (engines: EngineStatusLike[], fromLookup = false): void => {
+      lastEngines = engines;
+      if (!fromLookup) void lookupOff(engines);
+      const l = engines.find((e) => e.name === 'live');
+      const text = l?.state === 'off' && offText ? offText : liveEngineMessage(engines);
       const wasRunning = running;
       running = text === null;
       message.hidden = running;
