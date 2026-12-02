@@ -87,7 +87,7 @@ test('engines card summarises both engines and flags a problem', () => {
 });
 
 test('no setup card while everything is fine', () => {
-  assert.equal(homeBoard(base).some((c) => c.id === 'setup'), false);
+  assert.equal(homeBoard(base).some((c) => c.id === 'setup-check'), false);
 });
 
 test('setup card carries the clip engine reason', () => {
@@ -149,10 +149,10 @@ test('engines card: off without a reason (switched off on purpose) stays quiet',
 });
 
 test('setup problems card appears only with a summary', () => {
-  assert.equal(homeBoard(base).some((c) => c.id === 'setup'), false);
-  const c = card({ ...base, setupSummary: '2 setup items missing for clips' }, 'setup');
+  assert.equal(homeBoard(base).some((c) => c.id === 'setup-check'), false);
+  const c = card({ ...base, setupSummary: '2 setup items missing for clips' }, 'setup-check');
   assert.equal(c.value, '2 setup items missing for clips');
   assert.equal(c.tone, 'warn');
   assert.equal(c.goTo, 'settings');
-  assert.equal(homeBoard({ ...base, setupSummary: null }).some((c) => c.id === 'setup'), false);
+  assert.equal(homeBoard({ ...base, setupSummary: null }).some((c) => c.id === 'setup-check'), false);
 });

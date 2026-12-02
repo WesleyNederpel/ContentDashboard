@@ -2,7 +2,7 @@ import { engineCardText, type EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenId } from '../router.ts';
 
 export type HomeCard = {
-  id: 'live' | 'engines' | 'claude' | 'discord' | 'review' | 'posts' | 'setup';
+  id: 'live' | 'engines' | 'claude' | 'discord' | 'review' | 'posts' | 'setup' | 'setup-check';
   title: string;
   value: string;
   tone: 'ok' | 'warn' | 'bad' | 'off';
@@ -139,6 +139,6 @@ export function homeBoard(input: HomeInput): HomeCard[] {
   } else if (clipStatus?.state === 'off' && clipStatus.reason === 'not configured') {
     cards.push({ id: 'setup', title: 'Setup', value: 'Choose the ClipEditor folder', tone: 'warn', goTo: 'settings' });
   }
-  if (input.setupSummary) cards.push({ id: 'setup', title: 'Setup', value: input.setupSummary, tone: 'warn', goTo: 'settings' });
+  if (input.setupSummary) cards.push({ id: 'setup-check', title: 'Setup', value: input.setupSummary, tone: 'warn', goTo: 'settings' });
   return cards;
 }

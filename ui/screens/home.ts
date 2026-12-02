@@ -4,7 +4,8 @@ import type { EngineStatusLike } from '../engine-labels.ts';
 import type { ScreenDef, ScreenId } from '../router.ts';
 import { streamApp } from '../streamapp.ts';
 import { homeBoard, type HomeCard, type HomeInput } from './home-model.ts';
-import { clipsRole, setupSummary } from './setup-model.ts';
+import type { SetupItem } from '../../shell/setup-check.ts';
+import { clipsRole, setupLine } from './setup-model.ts';
 
 const POLL_MS = 10_000;
 
@@ -20,14 +21,17 @@ export function createHomeScreen(goTo: (id: ScreenId) => void): ScreenDef {
 
       let engines: EngineStatusLike[] = [];
       let answers: Omit<HomeInput, 'engines'> = { live: null, claude: null, discord: null, review: null, posting: null };
-      let setupLine: string | null = null;
+      let setupText: string | null = null;
+      let items: SetupItem[] | null = null;
+      let streamsOn = true;
+      let clipsOn: boolean | null = null; // null = unknown
       let setupSeq = 0;
       let timer: ReturnType<typeof setInterval> | undefined;
       let seq = 0;
 
       const render = (): void => {
         cards.replaceChildren();
-        for (const c of homeBoard({ engines, ...answers, setupSummary: setupLine })) cards.append(cardNode(c, goTo));
+        for (const c of homeBoard({ engines, ...answers, setupSummary: setupText })) cards.append(cardNode(c, goTo));
       };
 
       const poll = async (): Promise<void> => {
@@ -46,37 +50,50 @@ export function createHomeScreen(goTo: (id: ScreenId) => void): ScreenDef {
         render();
       };
 
+      const clipUp = (): boolean => engines.find((e) => e.name === 'clip')?.state === 'running';
+      const recompute = (): void => {
+        setupText = setupLine(items, streamsOn, clipsOn);
+        render();
+      };
+      // The clips role comes from the clip engine's settings; unknown until it runs.
+      const loadRole = async (): Promise<void> => {
+        const mine = setupSeq;
+        try {
+          const s = await clip.get<{ this_pc?: string; streams?: { processor?: string } }>('/api/settings');
+          if (mine === setupSeq) clipsOn = clipsRole(s.streams?.processor, s.this_pc);
+        } catch {
+          // keep what we knew
+        }
+        if (mine === setupSeq) recompute();
+      };
       // The setup check runs the probes, so it is asked on show, not on every poll.
       const checkSetup = async (): Promise<void> => {
         if (!streamApp) return;
         const mine = ++setupSeq;
         try {
-          const [items, own] = await Promise.all([streamApp.setupCheck(), streamApp.settingsGet()]);
-          let clips = true; // unknown (clip engine down): show every problem
-          if (engines.find((e) => e.name === 'clip')?.state === 'running') {
-            const s = await clip.get<{ this_pc?: string; streams?: { processor?: string } }>('/api/settings');
-            clips = clipsRole(s.streams?.processor, s.this_pc);
-          }
-          if (mine === setupSeq) setupLine = setupSummary(items, { streams: own.streams, clips });
+          const [list, own] = await Promise.all([streamApp.setupCheck(), streamApp.settingsGet()]);
+          if (mine !== setupSeq) return;
+          items = list;
+          streamsOn = own.streams;
         } catch {
-          if (mine === setupSeq) setupLine = null;
+          if (mine === setupSeq) items = null;
         }
-        if (mine === setupSeq) render();
+        if (mine !== setupSeq) return;
+        recompute();
+        if (clipUp()) await loadRole();
       };
 
       const onEngines = (list: EngineStatusLike[]): void => {
+        const wasUp = clipUp();
         engines = list;
+        if (!wasUp && clipUp() && items) void loadRole(); // the role could not be read while the engine was down
         render();
         if (timer) void poll(); // an engine came or went: refresh the answers now
       };
 
       render();
       if (streamApp) {
-        void streamApp.enginesStatus().then((list) => {
-          engines = list;
-          render();
-          if (timer) void poll();
-        }).catch(() => {});
+        void streamApp.enginesStatus().then(onEngines).catch(() => {});
         streamApp.onEnginesStatus(onEngines);
       }
 

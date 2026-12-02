@@ -36,3 +36,8 @@ export function setupSummary(items: SetupItem[], roles: Roles): string | null {
   const n = items.filter((i) => i.state === 'missing').length;
   return n ? `${n} setup ${n === 1 ? 'item' : 'items'} missing for clips` : null;
 }
+
+/** Home's problem line from the last check; `clips` null = role unknown (clip engine down): every problem shows until it is known. */
+export function setupLine(items: SetupItem[] | null, streams: boolean, clips: boolean | null): string | null {
+  return items ? setupSummary(items, { streams, clips: clips ?? true }) : null;
+}

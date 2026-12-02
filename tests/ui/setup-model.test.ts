@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupRows, setupSummary, clipsRole, type Roles } from '../../ui/screens/setup-model.ts';
+import { setupRows, setupSummary, setupLine, clipsRole, type Roles } from '../../ui/screens/setup-model.ts';
 import type { SetupItem } from '../../shell/setup-check.ts';
 
 const ok = (id: SetupItem['id']): SetupItem => ({ id, label: id, state: 'ok', detail: 'fine', installable: false });
@@ -44,4 +44,12 @@ test('clipsRole compares processor and this PC case-insensitively', () => {
   assert.equal(clipsRole('OTHER', 'WESLEY-PC'), false);
   assert.equal(clipsRole('', ''), false);
   assert.equal(clipsRole(undefined, 'X'), false);
+});
+
+test('setupLine shows while the role is unknown, goes away once clips is known off', () => {
+  const missing: SetupItem[] = [{ id: 'packages', label: 'p', state: 'missing', detail: 'x', installable: true }];
+  assert.equal(setupLine(missing, true, null), '1 setup item missing for clips');
+  assert.equal(setupLine(missing, true, true), '1 setup item missing for clips');
+  assert.equal(setupLine(missing, true, false), null);
+  assert.equal(setupLine(null, true, null), null);
 });
