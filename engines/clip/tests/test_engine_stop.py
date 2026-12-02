@@ -409,6 +409,30 @@ class WatchStdin(unittest.TestCase):
         t.join(5)
         self.assertTrue(stopped.is_set())
 
+    def test_jobs_start_while_stdin_is_watched(self):
+        """Windows: a child that inherits the stdin pipe the watcher is blocked reading hangs in Python's startup
+        (its lseek on fd 0 waits for the pending synchronous read). Every job froze like that (2026-12-02)."""
+        engine = (
+            "import subprocess, sys, time\n"
+            f"sys.path.insert(0, {str(Path(dashboard.__file__).parent)!r})\n"
+            "from unittest import mock\n"
+            "import dashboard\n"
+            "dashboard.watch_stdin(mock.Mock(), None)\n"
+            "time.sleep(0.5)\n"
+            "try:\n"
+            "    r = subprocess.run([sys.executable, '-c', 'print(42)'], stdout=subprocess.PIPE, text=True, timeout=20)\n"
+            "    print('job said', r.stdout.strip())\n"
+            "except subprocess.TimeoutExpired:\n"
+            "    print('job hung')\n")
+        p = subprocess.Popen([sys.executable, "-B", "-c", engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True)
+        try:
+            out = p.stdout.read()   # the pipe stays open: the watcher keeps its read pending, as in the app
+        finally:
+            p.stdin.close()
+            p.wait(30)
+        self.assertIn("job said 42", out)
+
 
 class TestIsolation(unittest.TestCase):
     def _data(self, env):

@@ -84,6 +84,31 @@ class Jobs(unittest.TestCase):
         bad = wait(q, q.submit("cmd", [PY, "-c", "import sys; sys.exit(3)"]))
         self.assertEqual((bad["state"], bad["code"]), ("failed", 3))
 
+    def test_job_does_not_inherit_engine_stdin(self):
+        """A job gets NUL as stdin, never the engine's stdin pipe (which the shell keeps open): an inherited pipe
+        froze every job on Windows (2026-12-02). Here a job that reads stdin must see EOF at once."""
+        engine = (
+            "import sys, time\n"
+            f"sys.path.insert(0, {str(HERE.parent / 'scripts')!r})\n"
+            "import jobs\n"
+            "q = jobs.JobQueue()\n"
+            "i = q.submit('cmd', [sys.executable, '-c', 'import sys; print(repr(sys.stdin.read()))'])\n"
+            "end = time.time() + 15\n"
+            "while q.get(i)['state'] in ('queued', 'running') and time.time() < end:\n"
+            "    time.sleep(0.05)\n"
+            "j = q.get(i)\n"
+            "print('job', j['state'], j['lines'])\n"
+            "if j['state'] == 'running':\n"
+            "    q.abort()\n")
+        p = subprocess.Popen([PY, "-B", "-c", engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True)
+        try:
+            out = p.stdout.read()   # stdin stays open meanwhile, as the shell keeps the engine's pipe open
+        finally:
+            p.stdin.close()
+            p.wait(30)
+        self.assertIn("job done [\"''\"]", out)
+
     def test_render_locked_until_dry(self):
         plan = self.dir / "p.json"
         plan.write_text(json.dumps(PLAN), encoding="utf-8")

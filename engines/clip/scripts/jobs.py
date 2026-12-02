@@ -170,8 +170,9 @@ class JobQueue:
             return -1
         env = child_env(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONUNBUFFERED="1")
         try:
-            proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            # stdin NUL: an inherited engine stdin pipe froze every job at startup on Windows (2026-12-02)
+            proc = subprocess.Popen(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as e:
             self._add(job_id, f"could not start: {e}")
             return -1

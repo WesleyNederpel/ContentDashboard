@@ -2298,11 +2298,33 @@ def watch_idle(httpd):
             return
 
 
+def private_stdin():
+    """The shell's stdin pipe as a stream only this process holds; fd 0 (and the Win32 std input handle) become
+    NUL, so every child gets NUL as stdin. Otherwise a child inherits the pipe the watcher keeps a synchronous read
+    pending on, and on Windows it hangs in Python's startup (its lseek on fd 0 waits for that read): every job
+    froze like that (2026-12-02). None when there is no stdin (pythonw)."""
+    if sys.stdin is None:
+        return None
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):   # not a real file (a test double): nothing is inherited
+        return sys.stdin
+    own = os.dup(fd)   # new fds are non-inheritable
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, fd)   # closes the inherited pipe handle; fd 0 is NUL from now on
+    os.close(null)
+    if os.name == "nt":   # subprocess hands children GetStdHandle(STD_INPUT_HANDLE), not fd 0
+        import ctypes
+        import msvcrt
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(fd))   # -10: STD_INPUT_HANDLE
+    return open(own, "r", encoding="utf-8", errors="replace")
+
+
 def watch_stdin(httpd, stream=None):
     """--engine: stop the server when stdin reaches EOF (the shell that started it closed the pipe or exited).
     Returns the thread, or None when there is no stdin (pythonw): then nothing watches it. `stream` is
-    injectable for tests."""
-    stream = sys.stdin if stream is None else stream
+    injectable for tests; the real stdin is read through private_stdin()."""
+    stream = private_stdin() if stream is None else stream
     if stream is None:
         print("engine: no stdin, so it will not stop when the shell exits (stop it with a signal)", file=sys.stderr)
         return None
