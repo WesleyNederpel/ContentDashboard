@@ -255,9 +255,11 @@ class Streams(unittest.TestCase):
             streams.save_settings({"streamer": "home"}, self.sdir)
             resp, data = post({"streamer": False})
             self.assertEqual(json.loads(data)["streamer"], "")
-            resp, data = self.request("GET", "/api/streams/settings")
-            if resp.status == 200:
-                self.assertIn("streamer", json.loads(data))
+            streams.save_settings({"streamer": ""}, self.sdir)
+            post({"streamer": True})
+            resp, data = self.request("GET", "/api/settings")
+            body = json.loads(data)
+            self.assertEqual((resp.status, body["streams"]["streamer"], body["this_pc"]), (200, "HOME", "HOME"))
             for bad in ({"streamer": "yes"}, {}, {"streamer": True, "processor": "x"}):
                 resp, data = post(bad)
                 self.assertEqual(resp.status, 400)
