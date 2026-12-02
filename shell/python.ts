@@ -22,13 +22,17 @@ export const REAL_EXEC: ExecFn = (file, args) =>
 const PROBE_CODE = 'import sys; print(sys.executable); print("%d.%d.%d" % sys.version_info[:3])';
 
 /**
- * Python 3.12.x for the clip engine: tries `py -3.12`, then `python` (the first that really is 3.12 wins).
+ * Python 3.12.x for the clip engine: tries `py -3.12`, then `python`, then `<LOCALAPPDATA>\Programs\Python\Python312\python.exe`
+ * (the first that really is 3.12 wins).
  * Something that ran but is another version is `wrong_version`; nothing that ran (or only the Microsoft Store stub,
  * which prints no version) is `not_found`.
  */
-export async function findPython(exec: ExecFn = REAL_EXEC): Promise<PythonResult> {
+export async function findPython(exec: ExecFn = REAL_EXEC, localAppData: string | undefined = process.env.LOCALAPPDATA): Promise<PythonResult> {
   let sawOther = false;
-  for (const [file, pre] of [['py', ['-3.12']], ['python', []]] as const) {
+  // The winget --scope user install location: found even when this process's PATH predates the install.
+  const candidates: Array<readonly [string, readonly string[]]> = [['py', ['-3.12']], ['python', []]];
+  if (localAppData) candidates.push([join(localAppData, 'Programs', 'Python', 'Python312', 'python.exe'), []]);
+  for (const [file, pre] of candidates) {
     let stdout: string;
     try {
       ({ stdout } = await exec(file, [...pre, '-c', PROBE_CODE]));

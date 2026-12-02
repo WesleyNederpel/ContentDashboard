@@ -26,6 +26,25 @@ const fakeExec =
   };
 const out = (path: string, version: string) => `${path}\r\n${version}\r\n`;
 
+test('findPython: py and python missing (stale PATH) → the user-scope Python312 path is probed and found', async () => {
+  const lad = join('C:', 'Users', 'w', 'AppData', 'Local');
+  const userPy = join(lad, 'Programs', 'Python', 'Python312', 'python.exe');
+  const asked: string[] = [];
+  const exec: ExecFn = async (file, args) => {
+    asked.push(file);
+    if (file === userPy && args[0] === '-c') return { stdout: out(userPy, '3.12.8') };
+    throw Object.assign(new Error(`spawn ${file} ENOENT`), { code: 'ENOENT' });
+  };
+  assert.deepEqual(await findPython(exec, lad), { ok: true, path: userPy, version: '3.12.8' });
+  assert.deepEqual(asked, ['py', 'python', userPy]);
+});
+
+test('findPython: the user-scope path is judged by what it really is (another version → wrong_version)', async () => {
+  const lad = join('C:', 'L');
+  const userPy = join(lad, 'Programs', 'Python', 'Python312', 'python.exe');
+  assert.deepEqual(await findPython(fakeExec({ [userPy]: out(userPy, '3.13.1') }), lad), { ok: false, reason: 'wrong_version' });
+});
+
 test('findPython: py -3.12 answers: ok with its path and version', async () => {
   const r = await findPython(fakeExec({ 'py -3.12': out('C:\\Python312\\python.exe', '3.12.7') }));
   assert.deepEqual(r, { ok: true, path: 'C:\\Python312\\python.exe', version: '3.12.7' });

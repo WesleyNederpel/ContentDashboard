@@ -124,6 +124,17 @@ test('runInstall: ffmpeg winget failing with an exit code → error with the ffm
   assert.equal(r.manualUrl, 'https://www.gyan.dev/ffmpeg/builds/');
 });
 
+test('runInstall: winget already installed (0x8A15002B, 0x8A150061 as int32) counts as success', async () => {
+  assert.equal(0x8a15002b | 0, -1978335189);
+  assert.equal(0x8a150061 | 0, -1978335135);
+  for (const code of [-1978335189, -1978335135]) {
+    assert.deepEqual(await runInstall('python', deps({ run: async () => ({ code }) })), { ok: true, restartClip: true }, String(code));
+    assert.deepEqual(await runInstall('ffmpeg', deps({ run: async () => ({ code }) })), { ok: true, restartClip: true }, String(code));
+  }
+  const pip = await runInstall('packages', deps({ run: async () => ({ code: -1978335189 }) }));
+  assert.equal(pip.ok, false, 'only winget steps get the already-installed codes');
+});
+
 test('runInstall: packages while the clip engine is busy → waits, nothing run', async () => {
   const d = deps({ clipBusy: async () => true });
   assert.deepEqual(await runInstall('packages', d), { ok: false, error: 'waits for the clip job to finish' });
@@ -298,14 +309,21 @@ test('spawnRun: past the timeout the child is killed and the run rejects ETIMEDO
   const child = fakeChild();
   let fire!: () => void;
   let ms = 0;
-  const run = spawnRun({ spawn: (() => child) as never, setTimer: (fn, t) => ((fire = fn), (ms = t), 1), clearTimer: () => {} });
+  const treeKilled: number[] = [];
+  const run = spawnRun({
+    spawn: (() => child) as never,
+    setTimer: (fn, t) => ((fire = fn), (ms = t), 1),
+    clearTimer: () => {},
+    killTree: (pid) => void treeKilled.push(pid),
+  });
   const lines: string[] = [];
   const p = run('python', ['-c', 'x'], (l) => lines.push(l), INSTALL_TIMEOUT_MS);
   child.stdout!.write('Downloading model.bin');
   await new Promise((r) => setImmediate(r));
   fire();
   await assert.rejects(p, (e: NodeJS.ErrnoException) => e.code === 'ETIMEDOUT');
-  assert.equal(child.killed_, true);
+  assert.deepEqual(treeKilled, [42], 'the whole process tree is killed by pid');
+  assert.equal(child.killed_, false, 'not just the direct child');
   assert.equal(ms, INSTALL_TIMEOUT_MS);
   assert.deepEqual(lines, ['Downloading model.bin']);
 });

@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn } from 'node:child_process';
+import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { downloadFile, fetchJson, isAllowedUrl, type HttpsGet } from './download.ts';
@@ -38,6 +38,8 @@ const TAR = process.env['SystemRoot'] ? join(process.env['SystemRoot'], 'System3
 const USES_PYTHON: ReadonlySet<SetupId> = new Set(['python', 'packages', 'gpu', 'whisper']);
 const NEEDS_PYTHON: ReadonlySet<SetupId> = new Set(['packages', 'gpu', 'whisper']);
 const RESTART_CLIP: ReadonlySet<SetupId> = new Set(['python', 'ffmpeg', 'packages', 'gpu']);
+// winget "already installed" / "no newer version" (0x8A15002B, 0x8A150061), as the signed int32 exit codes Node reports.
+const WINGET_ALREADY_INSTALLED: ReadonlySet<number> = new Set([0x8a15002b | 0, 0x8a150061 | 0]);
 const MANUAL_URL: Partial<Record<SetupId, string>> = { python: PYTHON_DOWNLOAD_URL, ffmpeg: FFMPEG_DOWNLOAD_URL };
 
 /** The steps that install one setup item (pure). Python steps need `ctx.python`. */
@@ -93,7 +95,7 @@ async function runStep(step: InstallStep, deps: InstallDeps): Promise<void> {
       if (e.code === 'ENOENT') throw new StepError(step.file === 'winget' ? 'winget is not available' : `${basename(step.file)} could not start`);
       throw new StepError(e.message);
     }
-    if (code !== 0) throw new StepError(`failed (exit code ${code})`);
+    if (code !== 0 && !(step.file === 'winget' && WINGET_ALREADY_INSTALLED.has(code))) throw new StepError(`failed (exit code ${code})`);
     return;
   }
   if (step.kind === 'download') {
@@ -155,11 +157,22 @@ export function createInstallGuard(): { run(fn: () => Promise<InstallResult>): P
 const LINE_MAX = 300;
 const SPINNER = /^[-\\|/]$/;
 
-/** The real RunFn: spawns without a window, splits stdout/stderr on CR or LF, kills the child after `timeoutMs`. */
+/** `taskkill /T /F /PID <pid>`: the whole tree, so an msiexec or pip child of a timed-out step stops too. */
+const realKillTree = (pid: number): void => {
+  execFile('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true }, () => {});
+};
+
+/** The real RunFn: spawns without a window, splits stdout/stderr on CR or LF, kills the process tree after `timeoutMs`. */
 export function spawnRun(
-  opts: { spawn?: typeof nodeSpawn; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void } = {},
+  opts: {
+    spawn?: typeof nodeSpawn;
+    setTimer?: (fn: () => void, ms: number) => unknown;
+    clearTimer?: (h: unknown) => void;
+    killTree?: (pid: number) => void;
+  } = {},
 ): RunFn {
   const spawn = opts.spawn ?? nodeSpawn;
+  const killTree = opts.killTree ?? realKillTree;
   const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   return (file, args, onLine, timeoutMs) =>
@@ -186,7 +199,8 @@ export function spawnRun(
         if (settled) return;
         settled = true;
         flush();
-        child.kill();
+        if (child.pid !== undefined) killTree(child.pid);
+        else child.kill();
         reject(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }));
       }, timeoutMs);
       child.on('error', (err) => {
