@@ -221,8 +221,13 @@ test('ce.py runs the script in its own process: killing that process leaves no s
     const scriptPid = Number(readFileSync(pidFile, 'utf8'));
     // Kill only the process we started (no /T): the script must die with it, so it must be that process (or the py launcher's direct python).
     child.kill();
-    await new Promise((r) => setTimeout(r, 1000));
-    const alive = spawnSync('tasklist', ['/FI', 'PID eq ' + scriptPid, '/NH'], { encoding: 'utf8' }).stdout.includes(String(scriptPid));
+    // Poll (up to 10 s): a slow runner can take over 1 s to tear the process down (Release #9 failed on a fixed 1 s wait).
+    const isAlive = () => spawnSync('tasklist', ['/FI', 'PID eq ' + scriptPid, '/NH'], { encoding: 'utf8' }).stdout.includes(String(scriptPid));
+    let alive = isAlive();
+    for (let i = 0; i < 50 && alive; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      alive = isAlive();
+    }
     killTree(scriptPid);
     assert.ok(!alive, 'script process is gone');
   } finally {
