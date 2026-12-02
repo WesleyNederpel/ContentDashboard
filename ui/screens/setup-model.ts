@@ -31,6 +31,11 @@ export function setupRows(items: SetupItem[], roles: Roles): SetupRow[] {
   }));
 }
 
+/** The error line under a failed install. A Whisper download that timed out resumes where it stopped. */
+export function installFailureText(id: SetupItem['id'], error: string): string {
+  return id === 'whisper' && error === 'timed out' ? 'timed out — press Install again to continue' : error;
+}
+
 /** The Home problem line; null when nothing is missing for the roles that are on. */
 export function setupSummary(items: SetupItem[], roles: Roles): string | null {
   if (!roles.clips) return null;

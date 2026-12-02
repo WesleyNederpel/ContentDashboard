@@ -179,3 +179,13 @@ test('whichOnPath: finds name.exe in a PATH folder, null when absent', () => {
   assert.equal(whichOnPath('cloudflared', 'C:\\x;C:\\a', (p) => have.has(p)), null);
   assert.equal(whichOnPath('ffmpeg', undefined, () => true), null);
 });
+
+test('checkSetup: faster_whisper missing → whisper needs the Python packages first, not installable', async () => {
+  const s = byId(await checkSetup(fake({ missingImports: ['faster_whisper', 'nvidia.cublas'] })));
+  assert.equal(s.packages!.state, 'missing');
+  const w = s.whisper!;
+  assert.equal(w.state, 'missing');
+  assert.equal(w.detail, 'needs the Python packages first');
+  assert.equal(w.installable, false);
+  assert.equal(w.manualUrl, undefined);
+});

@@ -10,15 +10,15 @@ import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineSpec, 
 import { liveEngineSpec, type AppPaths } from './live-engine.ts';
 import { engineOwner, portOwner, type PortOwner } from './ports.ts';
 import { clipProbe, liveProbe } from './probes.ts';
-import { applyStreamsRole, streamsOn } from './roles.ts';
+import { applyStreamsRole, retryStreamsOff, streamsOn } from './roles.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT, REAL_EXEC } from './python.ts';
 import { checkSetup, hasNvidia, isSetupId, whichOnPath, type SetupDeps } from './setup-check.ts';
-import { createClipRestarter, createInstallGuard, runInstall, spawnRun, type InstallResult } from './setup-install.ts';
+import { createClipRestarter, createInstallGuard, createLineThrottle, installIdleProbe, runInstall, spawnRun, type InstallResult } from './setup-install.ts';
 import { downloadFile, httpsGet } from './download.ts';
 import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
 import { createSerialQueue } from './serial-queue.ts';
-import { fillStreamerRecord } from './streamer-record.ts';
+import { fillStreamerRecord, postStreamer } from './streamer-record.ts';
 import { isAuthUrl, isExternalBrowserUrl, isPanelFrameUrl, isTwitchVodUrl } from './external-links.ts';
 import { BAD_SENDER, isMainFrame, proxyRequest, send as proxySend, validated } from './engine-proxy.ts';
 
@@ -40,7 +40,9 @@ const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
 // The clip probe asks only while the clip engine is ours and running; it is idle when the clip port is taken by our own leftover engine (port_in_use/takenByUs): accepted, rare.
 const clipIdle = clipProbe(() => engineStatuses.get('clip')?.state === 'running');
-const idleProbes: IdleProbe[] = [liveProbe(), clipIdle];
+// One setup install at a time; app updates wait while one runs.
+const installGuard = createInstallGuard();
+const idleProbes: IdleProbe[] = [liveProbe(), clipIdle, installIdleProbe(installGuard)];
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 function sendEnginesStatus(): void {
@@ -123,27 +125,46 @@ async function stopLiveEngine(): Promise<void> {
 const applyRole = (on: boolean) =>
   applyStreamsRole(on, { isLiveRunning: () => liveHandle !== null, liveIdle: liveProbe(), start: startLiveEngine, stop: stopLiveEngine });
 
-/** Settings, This PC: saves the flag first, then applies it. A switch-off during a live stream waits and is retried every 5 minutes. */
-async function setStreams(on: boolean): Promise<{ applied: boolean; reason?: string }> {
-  writeSettings(settingsFile(app.getPath('userData')), { streams: on });
+// The switch and the 5-minute retry run one at a time, so a retry tick can never stop an engine the switch just started.
+const streamsQueue = createSerialQueue((err) => console.error('[engine:live] streams role failed', err));
+
+/** Runs `job` in the streams queue; its result (or error) goes to the caller, never into the queue. */
+function inStreamsQueue<T>(job: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    void streamsQueue.run(() => job().then(resolve, reject));
+  });
+}
+
+function stopStreamsRetry(): void {
   if (streamsRetry) {
     clearInterval(streamsRetry);
     streamsRetry = null;
   }
-  const result = await applyRole(on);
-  if (!result.applied && !quitting) {
-    streamsRetry = setInterval(() => {
-      void applyRole(false)
-        .then((r) => {
-          if (r.applied && streamsRetry) {
-            clearInterval(streamsRetry);
-            streamsRetry = null;
-          }
-        })
-        .catch((err) => console.error('[engine:live] streams retry failed', err));
-    }, STREAMS_RETRY_MS);
-  }
-  return result;
+}
+
+/** One retry tick: acts only while the saved flag still says off; once the switch-off applies, the streamer record is cleared. */
+async function streamsRetryTick(): Promise<void> {
+  const outcome = await retryStreamsOff({
+    savedOff: () => readSettings(settingsFile(app.getPath('userData'))).streams === false,
+    apply: () => applyRole(false),
+    stopRetrying: stopStreamsRetry,
+  });
+  if (outcome === 'applied' && engineStatuses.get('clip')?.state === 'running') void postStreamer(false, fetch);
+}
+
+/** Settings, This PC: saves the flag first, then applies it. A switch-off during a live stream waits and is retried every 5 minutes. */
+function setStreams(on: boolean): Promise<{ applied: boolean; reason?: string }> {
+  return inStreamsQueue(async () => {
+    writeSettings(settingsFile(app.getPath('userData')), { streams: on });
+    stopStreamsRetry();
+    const result = await applyRole(on);
+    if (!result.applied && !quitting) {
+      streamsRetry = setInterval(() => {
+        inStreamsQueue(streamsRetryTick).catch((err) => console.error('[engine:live] streams retry failed', err));
+      }, STREAMS_RETRY_MS);
+    }
+    return result;
+  });
 }
 
 // The running clip engine, so a folder change can restart it (the live engine is never touched).
@@ -240,7 +261,6 @@ function setupDeps(): SetupDeps {
   };
 }
 
-const installGuard = createInstallGuard();
 // After an install the clip engine restarts only while it is idle (re-checked every 30 s): never in the middle of a render.
 const clipRestarter = createClipRestarter({
   clipIdle: () => clipIdle(),
@@ -253,19 +273,28 @@ const clipRestarter = createClipRestarter({
 function installSetup(id: unknown): Promise<InstallResult> {
   if (!isSetupId(id)) return Promise.resolve({ ok: false, error: 'unknown item' });
   return installGuard.run(async () => {
-    const [py, nvidia] = await Promise.all([findPython(), hasNvidia(REAL_EXEC)]);
-    const result = await runInstall(id, {
-      run: spawnRun(),
-      download: downloadFile,
-      get: httpsGet,
-      clipBusy: async () => (await clipIdle()).busy,
-      onLine: (line) => {
+    // Progress bars refresh thousands of times: at most one line per 250 ms reaches the window, the last one always.
+    const lines = createLineThrottle(
+      (line) => {
         if (win && !win.isDestroyed()) win.webContents.send('setup:line', { id, line });
       },
-      ctx: { ...(py.ok ? { python: py.path } : {}), nvidia, home: app.getPath('home') },
-    });
-    if (result.ok && result.restartClip) void clipRestarter.request();
-    return result;
+      { now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    );
+    try {
+      const [py, nvidia] = await Promise.all([findPython(), hasNvidia(REAL_EXEC)]);
+      const result = await runInstall(id, {
+        run: spawnRun(),
+        download: downloadFile,
+        get: httpsGet,
+        clipBusy: async () => (await clipIdle()).busy,
+        onLine: lines.push,
+        ctx: { ...(py.ok ? { python: py.path } : {}), nvidia, home: app.getPath('home') },
+      });
+      if (result.ok && result.restartClip) void clipRestarter.request();
+      return result;
+    } finally {
+      lines.flush();
+    }
   });
 }
 

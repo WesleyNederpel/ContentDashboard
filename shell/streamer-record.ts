@@ -24,10 +24,19 @@ export async function fillStreamerRecord(streamsOn: boolean, fetchFn: StreamerFe
     if (typeof streams !== 'object' || streams === null) return { result: 'failed', error: 'no stream settings in /api/settings' };
     const streamer = (streams as { streamer?: unknown }).streamer;
     if (typeof streamer === 'string' && streamer.trim() !== '') return { result: 'kept' };
+  } catch (err) {
+    return { result: 'failed', error: (err as Error).message };
+  }
+  return postStreamer(true, fetchFn, base);
+}
+
+/** POST {"streamer": on} (the engine names this PC, or clears the record only when it names this PC). Never throws. */
+export async function postStreamer(on: boolean, fetchFn: StreamerFetch, base: string = CLIP_BASE_URL): Promise<StreamerFill> {
+  try {
     const post = await fetchFn(`${base}/api/streams/settings`, {
       method: 'POST',
       headers: { 'X-ClipEditor': '1', 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ streamer: true }),
+      body: JSON.stringify({ streamer: on }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (post.status < 200 || post.status >= 300) return { result: 'failed', error: `POST /api/streams/settings answered ${post.status}` };

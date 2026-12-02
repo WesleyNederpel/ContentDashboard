@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fillStreamerRecord, type StreamerFetch } from '../../shell/streamer-record.ts';
+import { fillStreamerRecord, postStreamer, type StreamerFetch } from '../../shell/streamer-record.ts';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: string };
 
@@ -73,4 +73,14 @@ test('fillStreamerRecord: POST refused → failed', async () => {
   const r = await fillStreamerRecord(true, e.fetchFn, BASE);
   assert.equal(r.result, 'failed');
   assert.match(r.error ?? '', /403/);
+});
+
+test('postStreamer: posts {"streamer": false} for a switch-off that applied later; failures never throw', async () => {
+  const e = engine({});
+  assert.deepEqual(await postStreamer(false, e.fetchFn, BASE), { result: 'posted' });
+  assert.equal(e.calls.length, 1);
+  assert.equal(e.calls[0]!.url, `${BASE}/api/streams/settings`);
+  assert.deepEqual(JSON.parse(e.calls[0]!.body ?? ''), { streamer: false });
+  assert.equal(e.calls[0]!.headers['X-ClipEditor'], '1');
+  assert.equal((await postStreamer(false, engine(null, { fail: true }).fetchFn, BASE)).result, 'failed');
 });

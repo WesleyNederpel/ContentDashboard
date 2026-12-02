@@ -204,6 +204,7 @@ test('a failing beforeInstall does not block the install', async () => {
 test('waitingText names the real reason the update waits', () => {
   assert.equal(waitingText('live'), 'Update ready, installs after the stream');
   assert.equal(waitingText('clip job'), 'Update ready, installs when the clip job is done');
+  assert.equal(waitingText('setup install'), 'Update ready, installs when the setup install is done');
   assert.equal(waitingText('something else'), 'Update ready, installs when the app is idle');
   assert.equal(waitingText(''), 'Update ready, installs when the app is idle');
 });

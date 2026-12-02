@@ -2,6 +2,7 @@ import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { downloadFile, fetchJson, isAllowedUrl, type HttpsGet } from './download.ts';
+import type { IdleProbe } from './idle.ts';
 import { PYTHON_DOWNLOAD_URL } from './python.ts';
 import { FFMPEG_DOWNLOAD_URL, toolsDir, voiceModelPath, VOICE_MODEL_SIZE, type SetupId } from './setup-check.ts';
 
@@ -139,10 +140,13 @@ export async function runInstall(id: SetupId, deps: InstallDeps): Promise<Instal
   }
 }
 
+export type InstallGuard = { run(fn: () => Promise<InstallResult>): Promise<InstallResult>; busy(): boolean };
+
 /** One install at a time: a second one while one runs is answered at once. */
-export function createInstallGuard(): { run(fn: () => Promise<InstallResult>): Promise<InstallResult> } {
+export function createInstallGuard(): InstallGuard {
   let busy = false;
   return {
+    busy: () => busy,
     async run(fn) {
       if (busy) return { ok: false, error: 'another install is running' };
       busy = true;
@@ -151,6 +155,49 @@ export function createInstallGuard(): { run(fn: () => Promise<InstallResult>): P
       } finally {
         busy = false;
       }
+    },
+  };
+}
+
+/** App updates wait while a setup install runs (an update would cut it off). */
+export function installIdleProbe(guard: Pick<InstallGuard, 'busy'>): IdleProbe {
+  return async () => (guard.busy() ? { busy: true, reason: 'setup install' } : { busy: false });
+}
+
+export const LINE_THROTTLE_MS = 250;
+
+/**
+ * Output lines to the window, at most one per `intervalMs`, keeping the latest (a CR-refreshed progress bar prints
+ * thousands). `flush` sends the waiting line at once: call it when the install ends so the last line always arrives.
+ */
+export function createLineThrottle(
+  send: (line: string) => void,
+  clock: { now(): number; setTimer(fn: () => void, ms: number): unknown; clearTimer(h: unknown): void },
+  intervalMs: number = LINE_THROTTLE_MS,
+): { push(line: string): void; flush(): void } {
+  let lastSent = -Infinity;
+  let pending: string | null = null;
+  let timer: unknown = null;
+  const sendNow = (line: string): void => {
+    pending = null;
+    lastSent = clock.now();
+    send(line);
+  };
+  return {
+    push(line) {
+      if (timer === null && clock.now() - lastSent >= intervalMs) return sendNow(line);
+      pending = line;
+      if (timer === null) {
+        timer = clock.setTimer(() => {
+          timer = null;
+          if (pending !== null) sendNow(pending);
+        }, lastSent + intervalMs - clock.now());
+      }
+    },
+    flush() {
+      if (timer !== null) clock.clearTimer(timer);
+      timer = null;
+      if (pending !== null) sendNow(pending);
     },
   };
 }

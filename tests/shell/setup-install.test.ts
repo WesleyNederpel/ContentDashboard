@@ -9,6 +9,8 @@ import type { ChildProcess } from 'node:child_process';
 import {
   createClipRestarter,
   createInstallGuard,
+  createLineThrottle,
+  installIdleProbe,
   installSteps,
   runInstall,
   spawnRun,
@@ -398,4 +400,74 @@ test('createClipRestarter: a failing probe counts as busy', async () => {
   await r.request();
   assert.equal(restarts, 0);
   assert.equal(timers.length, 1);
+});
+
+test('installIdleProbe: busy with reason setup install while an install runs, idle before and after', async () => {
+  const guard = createInstallGuard();
+  const probe = installIdleProbe(guard);
+  assert.deepEqual(await probe(), { busy: false });
+  let release!: () => void;
+  const running = guard.run(() => new Promise((res) => (release = () => res({ ok: true, restartClip: false }))));
+  assert.deepEqual(await probe(), { busy: true, reason: 'setup install' });
+  release();
+  await running;
+  assert.deepEqual(await probe(), { busy: false });
+  await assert.rejects(guard.run(async () => Promise.reject(new Error('x'))));
+  assert.deepEqual(await probe(), { busy: false }, 'idle after a throw');
+});
+
+/** A fake clock: timers fire when the time is advanced past them. */
+function fakeClock() {
+  let t = 0;
+  let timers: Array<{ at: number; fn: () => void; id: number }> = [];
+  let next = 1;
+  return {
+    now: () => t,
+    setTimer: (fn: () => void, ms: number) => {
+      const id = next++;
+      timers.push({ at: t + ms, fn, id });
+      return id;
+    },
+    clearTimer: (h: unknown) => {
+      timers = timers.filter((x) => x.id !== h);
+    },
+    advance(ms: number) {
+      t += ms;
+      for (;;) {
+        const due = timers.filter((x) => x.at <= t).sort((a, b) => a.at - b.at)[0];
+        if (!due) return;
+        timers = timers.filter((x) => x !== due);
+        due.fn();
+      }
+    },
+    pending: () => timers.length,
+  };
+}
+
+test('createLineThrottle: at most one line per 250 ms, the latest one, and flush sends the last line', () => {
+  const clock = fakeClock();
+  const sent: string[] = [];
+  const th = createLineThrottle((l) => sent.push(l), clock);
+  th.push('a');
+  assert.deepEqual(sent, ['a'], 'the first line goes at once');
+  for (let i = 0; i < 1000; i++) th.push(`p${i}`); // a CR-refreshed progress bar, all within the same moment
+  assert.deepEqual(sent, ['a']);
+  clock.advance(249);
+  assert.deepEqual(sent, ['a']);
+  clock.advance(1);
+  assert.deepEqual(sent, ['a', 'p999'], 'the latest line after 250 ms');
+  clock.advance(1000);
+  assert.deepEqual(sent, ['a', 'p999'], 'nothing new, nothing sent');
+  th.push('b');
+  assert.deepEqual(sent, ['a', 'p999', 'b'], 'a line after a quiet spell goes at once');
+  clock.advance(10);
+  th.push('c');
+  th.push('done');
+  th.flush();
+  assert.deepEqual(sent, ['a', 'p999', 'b', 'done'], 'flush sends the final line right away');
+  assert.equal(clock.pending(), 0, 'flush cancels the timer');
+  clock.advance(1000);
+  assert.deepEqual(sent, ['a', 'p999', 'b', 'done'], 'nothing twice');
+  th.flush();
+  assert.equal(sent.length, 4, 'a flush with nothing waiting sends nothing');
 });

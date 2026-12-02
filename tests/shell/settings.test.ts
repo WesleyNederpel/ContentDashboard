@@ -68,9 +68,9 @@ test('streams is read only when the file holds a boolean', () => {
 test('writing streams and clipData keeps both, in either order', () => {
   withFile(null, (f) => {
     writeSettings(f, { streams: false });
-    writeSettings(f, { clipData: 'D:\C' });
-    assert.deepEqual(readSettings(f), { clipData: 'D:\C', streams: false });
+    writeSettings(f, { clipData: 'D:\\C' });
+    assert.deepEqual(readSettings(f), { clipData: 'D:\\C', streams: false });
     writeSettings(f, { streams: true });
-    assert.deepEqual(readSettings(f), { clipData: 'D:\C', streams: true });
+    assert.deepEqual(readSettings(f), { clipData: 'D:\\C', streams: true });
   });
 });

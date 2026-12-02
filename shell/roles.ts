@@ -27,3 +27,22 @@ export async function applyStreamsRole(on: boolean, deps: StreamsRoleDeps): Prom
   await deps.stop();
   return { applied: true };
 }
+
+export interface StreamsRetryDeps {
+  /** The saved flag still says off (`readSettings(...).streams === false`). */
+  savedOff(): boolean;
+  apply(): Promise<{ applied: boolean }>;
+  stopRetrying(): void;
+}
+
+/** One tick of the 5-minute switch-off retry: re-reads the saved flag first, so a switch back on in between stops it. */
+export async function retryStreamsOff(deps: StreamsRetryDeps): Promise<'cancelled' | 'applied' | 'waiting'> {
+  if (!deps.savedOff()) {
+    deps.stopRetrying();
+    return 'cancelled';
+  }
+  const r = await deps.apply();
+  if (!r.applied) return 'waiting';
+  deps.stopRetrying();
+  return 'applied';
+}

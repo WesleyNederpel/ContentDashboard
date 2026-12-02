@@ -135,6 +135,7 @@ export async function checkSetup(deps: SetupDeps): Promise<SetupItem[]> {
   else items.push(item('gpu', 'ok', 'installed', true));
 
   if (!python) items.push(item('whisper', 'missing', NEEDS_PYTHON, false));
+  else if (missing?.includes('faster_whisper')) items.push(item('whisper', 'missing', 'needs the Python packages first', false));
   else {
     const hub = join(deps.hfHome ?? join(deps.home, '.cache', 'huggingface'), 'hub');
     const absent = WHISPER_MODELS.filter(([, folder]) => {

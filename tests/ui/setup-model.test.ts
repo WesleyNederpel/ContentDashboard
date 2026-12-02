@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupRows, setupSummary, setupLine, clipsRole, type Roles } from '../../ui/screens/setup-model.ts';
+import { setupRows, setupSummary, setupLine, clipsRole, installFailureText, type Roles } from '../../ui/screens/setup-model.ts';
 import type { SetupItem } from '../../shell/setup-check.ts';
 
 // What checkSetup really produces: OK rows stay installable (the probe does not know better).
@@ -59,4 +59,10 @@ test('setupLine shows while the role is unknown, goes away once clips is known o
   assert.equal(setupLine(missing, true, true), '1 setup item missing for clips');
   assert.equal(setupLine(missing, true, false), null);
   assert.equal(setupLine(null, true, null), null);
+});
+
+test('a Whisper install that timed out says to press Install again (the download resumes)', () => {
+  assert.equal(installFailureText('whisper', 'timed out'), 'timed out — press Install again to continue');
+  assert.equal(installFailureText('python', 'timed out'), 'timed out');
+  assert.equal(installFailureText('whisper', 'failed (exit code 1)'), 'failed (exit code 1)');
 });

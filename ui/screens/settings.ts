@@ -7,8 +7,8 @@ import { streamApp, type StreamAppApi } from '../streamapp.ts';
 import { obj, processorView, type Obj } from './activity-model.ts';
 import { createPendingGuard, reviewEngineMessage } from './review-model.ts';
 import type { SetupId, SetupItem } from '../../shell/setup-check.ts';
-import { clipsRole, setupRows, type Roles } from './setup-model.ts';
-import { browserBody, clipFolderText, discordView, donolinkView, keyBody, keyForm, KEY_PLATFORMS, type KeyFormView, type KeyPlatform } from './settings-model.ts';
+import { clipsRole, installFailureText, setupRows, type Roles } from './setup-model.ts';
+import { browserBody, clipFolderText, discordView, donolinkView, keyBody, keyForm, streamerUpdate, KEY_PLATFORMS, type KeyFormView, type KeyPlatform } from './settings-model.ts';
 
 const STATE_TEXT: Record<string, string> = {
   none: 'You are up to date.',
@@ -227,8 +227,10 @@ export const settingsScreen: ScreenDef = {
             streamsNote.textContent = r.reason ?? 'Could not change it.';
           } else streamsNote.textContent = STREAMS_NOTE;
           roles.streams = streamsInput.checked;
-          // The other PC only reads this as a hint; a failure does not matter.
-          if (clipRunning && (r.applied || r.reason === 'live')) void clip.post('/api/streams/settings', { streamer: want }).catch(() => {});
+          // The other PC only reads this as a hint; a failure does not matter. A switch-off waiting for the stream keeps the
+          // record until it applies (the shell clears it then).
+          const update = streamerUpdate(r, want);
+          if (clipRunning && update) void clip.post('/api/streams/settings', update).catch(() => {});
         } catch (e) {
           streamsInput.checked = !want;
           toast(errText(e), true);
@@ -263,7 +265,7 @@ export const settingsScreen: ScreenDef = {
         left.append(el('div', 'name', r.label), el('div', 'detail', r.detail));
         const fail = failures.get(r.id);
         if (fail) {
-          left.append(el('div', 'detail errors', fail.error));
+          left.append(el('div', 'detail errors', installFailureText(r.id, fail.error)));
           if (fail.manualUrl) left.append(externalLink('Install by hand', fail.manualUrl));
         }
         const out = lines.get(r.id);

@@ -162,3 +162,8 @@ export function clipFolderText(r: { ok: true } | { ok: false; reason: string; me
       return `Could not save the folder${r.message ? `: ${r.message}` : '.'}`;
   }
 }
+
+/** The synced `streamer` record follows the Streams switch only once the switch really applied (a switch-off waiting for the stream keeps it). */
+export function streamerUpdate(r: { applied: boolean; reason?: string }, on: boolean): { streamer: boolean } | null {
+  return r.applied ? { streamer: on } : null;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { browserBody, clipFolderText, discordView, donolinkView, keyBody, keyForm, KEY_PLATFORMS } from '../../ui/screens/settings-model.ts';
+import { browserBody, clipFolderText, discordView, donolinkView, keyBody, keyForm, streamerUpdate, KEY_PLATFORMS } from '../../ui/screens/settings-model.ts';
 
 const fake = 'fake-secret-value-123';
 
@@ -117,4 +117,11 @@ test('clipFolderText maps the folder check reasons', () => {
   assert.match(clipFolderText({ ok: false, reason: 'no_clipeditor' }), /CLAUDE\.md/);
   assert.equal(clipFolderText({ ok: false, reason: 'cancelled' }), '');
   assert.match(clipFolderText({ ok: true }), /restart/i);
+});
+
+test('the streamer record changes only when the switch really applied', () => {
+  assert.deepEqual(streamerUpdate({ applied: true }, true), { streamer: true });
+  assert.deepEqual(streamerUpdate({ applied: true }, false), { streamer: false });
+  assert.equal(streamerUpdate({ applied: false, reason: 'live' }, false), null, 'a switch-off waiting for the stream keeps the record');
+  assert.equal(streamerUpdate({ applied: false, reason: 'bad_sender' }, true), null);
 });

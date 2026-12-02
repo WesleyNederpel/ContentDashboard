@@ -155,5 +155,6 @@ export function createUpdater(deps: UpdaterDeps): Updater {
 export function waitingText(reason: string): string {
   if (reason === 'live') return 'Update ready, installs after the stream';
   if (reason === 'clip job') return 'Update ready, installs when the clip job is done';
+  if (reason === 'setup install') return 'Update ready, installs when the setup install is done';
   return 'Update ready, installs when the app is idle';
 }
