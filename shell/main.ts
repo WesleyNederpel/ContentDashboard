@@ -10,6 +10,7 @@ import { startEngine, stopAll, STOP_ALL_MS, type EngineHandle, type EngineSpec, 
 import { liveEngineSpec, type AppPaths } from './live-engine.ts';
 import { engineOwner, portOwner, type PortOwner } from './ports.ts';
 import { clipProbe, liveProbe } from './probes.ts';
+import { applyStreamsRole, streamsOn } from './roles.ts';
 import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
 import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
@@ -70,9 +71,61 @@ const appPaths = (): AppPaths => ({ isPackaged: app.isPackaged, appPath: app.get
 
 function startEngines(): void {
   const paths = appPaths();
-  const spec = liveEngineSpec(paths);
-  launchEngine(spec, () => portOwner(spec.port, spec.statusUrl));
+  if (streamsOn(readSettings(settingsFile(app.getPath('userData'))))) startLiveEngine();
+  else setLiveOff();
   void clipQueue.run(() => startClipEngine(paths));
+}
+
+// The running live engine (null while the streams role is off), so the role can stop it.
+let liveHandle: EngineHandle | null = null;
+let streamsRetry: ReturnType<typeof setInterval> | null = null;
+const STREAMS_RETRY_MS = 5 * 60 * 1000;
+
+function startLiveEngine(): void {
+  const spec = liveEngineSpec(appPaths());
+  liveHandle = launchEngine(spec, () => portOwner(spec.port, spec.statusUrl));
+}
+
+function setLiveOff(): void {
+  engineStatuses.set('live', { name: 'live', state: 'off', reason: 'streams is off on this PC' });
+  sendEnginesStatus();
+}
+
+async function stopLiveEngine(): Promise<void> {
+  const old = liveHandle;
+  liveHandle = null;
+  if (old) {
+    await old.stop();
+    const i = engines.indexOf(old);
+    if (i >= 0) engines.splice(i, 1);
+  }
+  setLiveOff();
+}
+
+const applyRole = (on: boolean) =>
+  applyStreamsRole(on, { isLiveRunning: () => liveHandle !== null, liveIdle: liveProbe(), start: startLiveEngine, stop: stopLiveEngine });
+
+/** Settings, This PC: saves the flag first, then applies it. A switch-off during a live stream waits and is retried every 5 minutes. */
+async function setStreams(on: boolean): Promise<{ applied: boolean; reason?: string }> {
+  writeSettings(settingsFile(app.getPath('userData')), { streams: on });
+  if (streamsRetry) {
+    clearInterval(streamsRetry);
+    streamsRetry = null;
+  }
+  const result = await applyRole(on);
+  if (!result.applied && !quitting) {
+    streamsRetry = setInterval(() => {
+      void applyRole(false)
+        .then((r) => {
+          if (r.applied && streamsRetry) {
+            clearInterval(streamsRetry);
+            streamsRetry = null;
+          }
+        })
+        .catch((err) => console.error('[engine:live] streams retry failed', err));
+    }, STREAMS_RETRY_MS);
+  }
+  return result;
 }
 
 // The running clip engine, so a folder change can restart it (the live engine is never touched).
@@ -236,7 +289,11 @@ if (!acquireSingleInstance(app, showWindow)) {
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
     handle('engine:request', (req: unknown) => proxyRequest(validated(req), { send: proxySend }), () => BAD_SENDER);
     handle('engines:get', () => [...engineStatuses.values()]);
-    handle('settings:get', () => readSettings(settingsFile(app.getPath('userData'))));
+    handle('settings:get', () => {
+      const s = readSettings(settingsFile(app.getPath('userData')));
+      return { ...s, streams: streamsOn(s) };
+    });
+    handle('settings:setStreams', (on: unknown) => setStreams(on === true), () => ({ applied: false, reason: 'bad_sender' }));
     handle('settings:pickClipFolder', () => pickClipFolder());
     win = createWindow(iconPath);
     startEngines();
