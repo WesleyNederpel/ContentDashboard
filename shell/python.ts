@@ -13,7 +13,7 @@ export const PYTHON_DOWNLOAD_URL = 'https://www.python.org/downloads/release/pyt
 export type ExecFn = (file: string, args: string[]) => Promise<{ stdout: string }>;
 export type PythonResult = { ok: true; path: string; version: string } | { ok: false; reason: 'not_found' | 'wrong_version' };
 
-const REAL_EXEC: ExecFn = (file, args) =>
+export const REAL_EXEC: ExecFn = (file, args) =>
   new Promise((resolve, reject) => {
     execFile(file, args, { windowsHide: true, timeout: 10_000 }, (err, stdout) => (err ? reject(err) : resolve({ stdout })));
   });

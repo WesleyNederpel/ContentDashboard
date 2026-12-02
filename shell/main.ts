@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import electronUpdater from 'electron-updater';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { acquireSingleInstance } from './single-instance.ts';
 import { createTray, type TrayHandle } from './tray.ts';
@@ -11,7 +11,10 @@ import { liveEngineSpec, type AppPaths } from './live-engine.ts';
 import { engineOwner, portOwner, type PortOwner } from './ports.ts';
 import { clipProbe, liveProbe } from './probes.ts';
 import { applyStreamsRole, streamsOn } from './roles.ts';
-import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT } from './python.ts';
+import { clipCodeDir, clipEngineSpec, findPython, planClipEngine, CLIP_IDENTITY_URL, CLIP_PORT, REAL_EXEC } from './python.ts';
+import { checkSetup, hasNvidia, isSetupId, whichOnPath, type SetupDeps } from './setup-check.ts';
+import { createInstallGuard, runInstall, spawnRun, type InstallResult } from './setup-install.ts';
+import { downloadFile, httpsGet } from './download.ts';
 import { readSettings, settingsFile, writeSettings } from './settings.ts';
 import { checkClipFolder } from './clip-folder.ts';
 import { createSerialQueue } from './serial-queue.ts';
@@ -35,7 +38,8 @@ let quitting = false;
 const engines: EngineHandle[] = [];
 const engineStatuses = new Map<string, EngineStatus>();
 // The clip probe asks only while the clip engine is ours and running; it is idle when the clip port is taken by our own leftover engine (port_in_use/takenByUs): accepted, rare.
-const idleProbes: IdleProbe[] = [liveProbe(), clipProbe(() => engineStatuses.get('clip')?.state === 'running')];
+const clipIdle = clipProbe(() => engineStatuses.get('clip')?.state === 'running');
+const idleProbes: IdleProbe[] = [liveProbe(), clipIdle];
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 function sendEnginesStatus(): void {
@@ -185,12 +189,63 @@ async function startClipEngine(paths: AppPaths): Promise<void> {
       sendEnginesStatus();
       return;
     }
-    const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local');
+    const localAppData = localAppDataDir();
     clipHandle = launchEngine(clipEngineSpec(paths, plan.python, { clipData: plan.clipData, localAppData }), () => engineOwner(CLIP_PORT, CLIP_IDENTITY_URL, clipCodeDir(paths)));
   } catch (err) {
     engineStatuses.set('clip', { name: 'clip', state: 'crashed', reason: (err as Error).message });
     sendEnginesStatus();
   }
+}
+
+const localAppDataDir = (): string => process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local');
+
+/** Settings, This PC: the real probes behind the setup list. */
+function setupDeps(): SetupDeps {
+  return {
+    findPython: () => findPython(),
+    exec: REAL_EXEC,
+    exists: existsSync,
+    fileSize: (p) => {
+      try {
+        return statSync(p).size;
+      } catch {
+        return null;
+      }
+    },
+    listDir: (p) => {
+      try {
+        return readdirSync(p);
+      } catch {
+        return [];
+      }
+    },
+    which: (name) => whichOnPath(name, process.env.PATH, existsSync),
+    home: app.getPath('home'),
+    localAppData: localAppDataDir(),
+    ...(process.env.HF_HOME ? { hfHome: process.env.HF_HOME } : {}),
+  };
+}
+
+const installGuard = createInstallGuard();
+
+/** One Install button press: one install at a time; output lines go to the window; python/ffmpeg/packages/gpu restart the clip engine after. */
+function installSetup(id: unknown): Promise<InstallResult> {
+  if (!isSetupId(id)) return Promise.resolve({ ok: false, error: 'unknown item' });
+  return installGuard.run(async () => {
+    const [py, nvidia] = await Promise.all([findPython(), hasNvidia(REAL_EXEC)]);
+    const result = await runInstall(id, {
+      run: spawnRun(),
+      download: downloadFile,
+      get: httpsGet,
+      clipBusy: async () => (await clipIdle()).busy,
+      onLine: (line) => {
+        if (win && !win.isDestroyed()) win.webContents.send('setup:line', { id, line });
+      },
+      ctx: { ...(py.ok ? { python: py.path } : {}), nvidia, home: app.getPath('home') },
+    });
+    if (result.ok && result.restartClip) void clipQueue.run(doRestartClipEngine);
+    return result;
+  });
 }
 
 function showWindow(): void {
@@ -295,6 +350,8 @@ if (!acquireSingleInstance(app, showWindow)) {
     });
     handle('settings:setStreams', (on: unknown) => setStreams(on === true), () => ({ applied: false, reason: 'bad_sender' }));
     handle('settings:pickClipFolder', () => pickClipFolder());
+    handle('setup:check', () => checkSetup(setupDeps()));
+    handle('setup:install', (id: unknown) => installSetup(id), () => ({ ok: false, error: 'bad sender' }));
     win = createWindow(iconPath);
     startEngines();
     const updater = setupUpdates();
