@@ -1468,9 +1468,19 @@ class StreamRoutes:
 
     def api_stream_settings(self):
         body = self.body_json()
-        if not isinstance(body, dict) or not isinstance(body.get("processor"), bool):
-            return self.send_error_json(400, 'expected {"processor": true|false}')
-        streams.save_settings({"processor": streams.this_pc() if body["processor"] else ""}, self.app.streams_dir)
+        keys = [k for k in ("processor", "streamer") if isinstance(body, dict) and k in body]
+        if not keys or not all(isinstance(body[k], bool) for k in keys):
+            return self.send_error_json(400, 'expected {"processor": true|false} or {"streamer": true|false}')
+        values = {}
+        if "processor" in body:
+            values["processor"] = streams.this_pc() if body["processor"] else ""
+        if "streamer" in body:
+            if body["streamer"]:
+                values["streamer"] = streams.this_pc()
+            elif (streams.settings(self.app.streams_dir)["streamer"] or "").strip().upper() == streams.this_pc():
+                values["streamer"] = ""   # only the PC that is named clears it; another PC's record stays
+        if values:
+            streams.save_settings(values, self.app.streams_dir)
         self.send_json(self.stream_settings_view())
 
 

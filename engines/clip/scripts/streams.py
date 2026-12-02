@@ -20,7 +20,7 @@ STATUSES = ("new", "downloading", "transcribing", "signals", "candidates", "mome
             "fetching", "editing", "previews", "done")  # also "skipped: <why>", "failed: <why>"
 PAST_PICKED = ("fetching", "editing", "previews", "done")   # the fetch has started: the picks are final
 SETTINGS_FILE = "settings.json"
-DEFAULTS = {"processor": "", "since": "", "max_span": 300, "max_candidates": 40,
+DEFAULTS = {"processor": "", "streamer": "", "since": "", "max_span": 300, "max_candidates": 40,
             "model": "large-v3-turbo", "weights": {"clips": 3.0, "chat": 1.5, "audio": 1.0, "words": 1.0}}
 
 

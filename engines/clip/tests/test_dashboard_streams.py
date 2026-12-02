@@ -241,6 +241,29 @@ class Streams(unittest.TestCase):
             resp, _ = self.request("POST", "/api/streams/settings", {"processor": "yes"})
             self.assertEqual(resp.status, 400)
 
+    def test_streamer_toggle_records_this_pc(self):
+        post = lambda body: self.request("POST", "/api/streams/settings", body)
+        with mock.patch.dict(os.environ, {"COMPUTERNAME": "HOME"}):
+            resp, data = post({"streamer": True})
+            self.assertEqual((resp.status, json.loads(data)["streamer"]), (200, "HOME"))
+            self.assertEqual(streams.settings(self.sdir)["streamer"], "HOME")
+            resp, data = post({"processor": True})   # leaves streamer alone
+            self.assertEqual((json.loads(data)["streamer"], json.loads(data)["processor"]), ("HOME", "HOME"))
+            streams.save_settings({"streamer": "LAPTOP"}, self.sdir)
+            resp, data = post({"streamer": False})   # another PC's record stays
+            self.assertEqual((resp.status, json.loads(data)["streamer"]), (200, "LAPTOP"))
+            streams.save_settings({"streamer": "home"}, self.sdir)
+            resp, data = post({"streamer": False})
+            self.assertEqual(json.loads(data)["streamer"], "")
+            resp, data = self.request("GET", "/api/streams/settings")
+            if resp.status == 200:
+                self.assertIn("streamer", json.loads(data))
+            for bad in ({"streamer": "yes"}, {}, {"streamer": True, "processor": "x"}):
+                resp, data = post(bad)
+                self.assertEqual(resp.status, 400)
+                self.assertEqual(json.loads(data)["error"],
+                                 'expected {"processor": true|false} or {"streamer": true|false}')
+
     def test_api_settings_includes_streams(self):
         with mock.patch.dict(os.environ, {"COMPUTERNAME": "LAPTOP"}):
             resp, data = self.request("GET", "/api/settings")

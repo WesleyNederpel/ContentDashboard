@@ -58,7 +58,7 @@ class Streams(unittest.TestCase):
 
     def test_settings_defaults_and_merge(self):
         self.assertEqual(streams.settings(self.dir), {
-            "processor": "", "since": "", "max_span": 300, "max_candidates": 40,
+            "processor": "", "streamer": "", "since": "", "max_span": 300, "max_candidates": 40,
             "model": "large-v3-turbo", "weights": {"clips": 3.0, "chat": 1.5, "audio": 1.0, "words": 1.0}})
         out = streams.save_settings({"processor": "X"}, self.dir)
         self.assertEqual(out["processor"], "X")
