@@ -24,7 +24,8 @@ export function setupRows(items: SetupItem[], roles: Roles): SetupRow[] {
     label: i.label,
     state: i.state,
     detail: roles.clips ? i.detail : `${i.detail} (only needed for clips)`,
-    action: i.installable ? 'install' : i.manualUrl ? 'manual' : null,
+    // Only a missing item has an action: checkSetup marks OK items installable too.
+    action: i.state === 'missing' ? (i.installable ? 'install' : i.manualUrl ? 'manual' : null) : null,
     ...(i.manualUrl ? { manualUrl: i.manualUrl } : {}),
     muted: !roles.clips,
   }));

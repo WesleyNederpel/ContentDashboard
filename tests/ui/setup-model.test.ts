@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { setupRows, setupSummary, setupLine, clipsRole, type Roles } from '../../ui/screens/setup-model.ts';
 import type { SetupItem } from '../../shell/setup-check.ts';
 
-const ok = (id: SetupItem['id']): SetupItem => ({ id, label: id, state: 'ok', detail: 'fine', installable: false });
+// What checkSetup really produces: OK rows stay installable (the probe does not know better).
+const ok = (id: SetupItem['id']): SetupItem => ({ id, label: id, state: 'ok', detail: 'fine', installable: true });
 const items: SetupItem[] = [
   ok('python'),
   { id: 'packages', label: 'Python packages', state: 'missing', detail: 'faster-whisper missing', installable: true },
@@ -37,6 +38,12 @@ test('row actions: install, manual, none', () => {
   assert.equal(rows.ffmpeg.action, 'manual');
   assert.equal(rows.python.action, null);
   assert.equal(setupRows([{ ...items[3], installable: true }], on)[0].action, 'install');
+});
+
+test('an OK or not-needed row never gets an action, even when installable', () => {
+  assert.equal(setupRows([ok('python')], on)[0].action, null);
+  assert.equal(setupRows([{ ...ok('ffmpeg'), manualUrl: 'https://www.gyan.dev/ffmpeg/builds/' }], on)[0].action, null);
+  assert.equal(setupRows([{ ...items[4], installable: true }], on)[0].action, null);
 });
 
 test('clipsRole compares processor and this PC case-insensitively', () => {
