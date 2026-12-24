@@ -43,8 +43,10 @@ def mix_audio(graph, inputs, sfx, k, total, voice="ac", afade="", music=None):
             ms = int(round(e["out"] * 1000))
             # pad every SFX to the full length: if the first amix input ends before the others,
             # sidechaincompress stops early and the whole video loses its audio after that point
+            # asetpts after adelay: ffmpeg 9 leaves frames without timestamps when the input was skipped
+            # into, and the atrim on the bus then drops most of the audio
             graph.append(f"[{k}:a]{trim}aformat=sample_rates=48000:channel_layouts=stereo,"
-                         f"volume={e.get('gain_db', -4)}dB,adelay=delays={ms}:all=1,"
+                         f"volume={e.get('gain_db', -4)}dB,adelay=delays={ms}:all=1,asetpts=N/SR/TB,"
                          f"apad=whole_dur={total:.3f}[sx{j}]")
             labels.append(f"[sx{j}]")
             k += 1
