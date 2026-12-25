@@ -16,6 +16,23 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
+MACHINE_FILE = Path.home() / ".claude" / "machine.json"   # unsynced, written by ~/claude-config (role: home|laptop)
+
+
+def production_allowed(machine_file=None):
+    """(ok, why): may this PC publish or run production automation? Only the PC whose role is "home". A missing,
+    unreadable or malformed machine.json refuses too. Read on every call, so a long-running process follows a
+    change. Same rule as ~/claude-config/scripts/guard.js --role home."""
+    f = Path(machine_file) if machine_file is not None else MACHINE_FILE
+    try:
+        role = json.loads(f.read_text(encoding="utf-8-sig")).get("role")
+    except (OSError, ValueError, AttributeError):
+        return False, f"no readable {f}: run ~/claude-config/scripts/claude-config.ps1 first"
+    if role != "home":
+        return False, f'this PC has role "{role}"; publishing and production work run on the home PC only'
+    return True, ""
+
+
 # Two roots. CODE is the folder holding scripts/ and dashboard/ (this file's grandparent). DATA is where the
 # user's data lives (data/, inbox/, output/, notes/, sfx/, overlays/, fonts/, share/): env CLIPEDITOR_DATA when
 # set, else CODE, so the old single-folder layout keeps working. ROOT stays as an alias of DATA for those paths.
@@ -206,3 +223,14 @@ def load_plan(path):
     if not plan.get("segments"):
         sys.exit("Plan has no segments.")
     return plan
+
+
+class NotHomePC(RuntimeError):
+    """Publishing or production work was asked for on a PC whose role is not "home"."""
+
+
+def require_home(what):
+    """Raise NotHomePC unless production_allowed(). For library code: a thread or a request handler survives it."""
+    ok, why = production_allowed()
+    if not ok:
+        raise NotHomePC(f"{what}: refused: {why}")

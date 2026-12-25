@@ -33,6 +33,7 @@ Browser posting (notes/browser-posting-design.md; Claude schedules TikTok/YouTub
     python scripts/postqueue.py browser-file <name>           # the file to upload (a copy in temp when over 9.5 MB)
     python scripts/postqueue.py browser on|off [--tiktok <handle>] [--youtube <channel>]   # switch; prints the settings
 """
+import common
 import calendar
 import json
 import random
@@ -531,6 +532,7 @@ def _default_lock():
 
 def send_due(data_dir=None, now=time.time, uploaders=None, is_processor=None, root=None, lock_file=None):
     """Upload at most one due video (both platforms). Processor PC only. -> the lines it did."""
+    common.require_home("post")   # home PC only
     if is_processor is None:
         import streams
         is_processor = streams.is_processor
@@ -776,6 +778,7 @@ def post_now(name, game=None, data_dir=None, now=time.time, uploaders=None, root
              lock_file=None):
     """Queue output/<name>.mp4 (if it isn't yet) and upload it right away, on this PC (no processor check):
     for a post I want out now from a PC that is not the processor. YouTube private, TikTok inbox draft as usual."""
+    common.require_home("post-now")   # home PC only
     root = Path(root) if root is not None else statsstore.ROOT
     notes_dir = Path(notes_dir) if notes_dir is not None else root / "notes" / "clips"
     if not (root / "output" / f"{name}.mp4").is_file():
@@ -946,6 +949,7 @@ def slot_held(data_dir=None, now=time.time, rand=random.random):
 def run(data_dir=None, is_processor=None):
     """The scheduled run (every 15 min): send what is due, see what went live, slot held batch entries, then the
     stream-clip Trial Reels (trials.py). Processor PC only."""
+    common.require_home("post")   # home PC only
     if is_processor is None:
         import streams
         is_processor = streams.is_processor
@@ -969,6 +973,7 @@ def run(data_dir=None, is_processor=None):
 
 def test_upload(platform, path, uploaders=None):
     """One upload of any file, to check a login and what the platform does with it."""
+    common.require_home("test-upload")   # home PC only
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found")
@@ -1421,7 +1426,7 @@ def browser_due(name, platform, reason, data_dir=None):
 def browser_file(name, root=None, limit=9_500_000, temp=None):
     """The file Chrome uploads: the output itself when it is at most `limit` bytes (the Chrome upload tool refuses
     10 MB), else a re-encoded copy in temp (H.264, same size and fps, audio copied), never a change to output/."""
-    import common
+    common.require_home("browser posting")   # home PC only
     root = Path(root) if root is not None else common.ROOT
     src = root / "output" / f"{name}.mp4"
     if not src.is_file():
@@ -1495,6 +1500,8 @@ def main_browser(argv, data_dir=None, now=time.time):
             print(browser_file(args[0]))
         else:
             return None
+    except common.NotHomePC:
+        raise   # the entry point's refusal (exit 3), not an ordinary error
     except (ValueError, KeyError, FileNotFoundError, RuntimeError) as err:
         print(f"error: {err.args[0] if err.args else err}", file=sys.stderr)
         return 1
@@ -1546,4 +1553,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except common.NotHomePC as err:
+        print(err, file=sys.stderr)
+        sys.exit(3)

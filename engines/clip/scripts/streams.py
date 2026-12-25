@@ -12,6 +12,7 @@ import json
 import os
 import time
 
+import common
 from common import ROOT, temp_dir
 from statsstore import _write_atomic
 
@@ -111,7 +112,7 @@ def this_pc():
 def is_processor(data_dir=DIR):
     """True when this PC is the one named in settings (case-insensitive; an unset name matches nobody)."""
     name = (settings(data_dir)["processor"] or "").strip().upper()
-    return bool(name) and name == this_pc()
+    return bool(name) and name == this_pc() and common.production_allowed()[0]
 
 
 def work_dir(vod):

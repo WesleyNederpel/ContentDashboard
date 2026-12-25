@@ -15,6 +15,7 @@ Review. Older clips may carry `promoted` / `ended` from the removed 72 h judging
 of Review by the old rule): those go to Review. Runs in the scheduled posting run (postqueue.run, processor PC
 only), a different process from the dashboard: every change is made on a freshly loaded stream state.
 """
+import common
 import time
 from pathlib import Path
 
@@ -140,6 +141,7 @@ def run(streams_dir=None, previews_dir=None, data_dir=None, now=time.time, uploa
     """One pass over every clip with a trial: at most one upload. Log lines `trial: <cid> ...`; an error with one
     clip is a line, never raised. While the Trial Reel batch (postqueue) is on, paused or not, nothing is uploaded
     here (the clips wait, in Review)."""
+    common.require_home("trial reels")   # home PC only
     streams_dir = Path(streams_dir) if streams_dir is not None else streams.DIR
     if previews_dir is None:
         from common import TEMP

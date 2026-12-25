@@ -50,6 +50,7 @@ import trials
 import variants
 import vod
 import watch
+import common
 from common import (AUDIO_EXTS, CLIP_NOTES, CODE, FFMPEG, IMAGE_EXTS, INBOX, OUTPUT, OVERLAYS, ROOT, SFX, TEMP,
                     VIDEO_EXTS, console_python, probe, rel, temp_dir)
 from jobs import DryRuns, plans_dir, recycle_bin
@@ -1473,6 +1474,8 @@ class StreamRoutes:
             return self.send_error_json(400, 'expected {"processor": true|false} or {"streamer": true|false}')
         values = {}
         if "processor" in body:
+            if body["processor"] and not common.production_allowed()[0]:
+                return self.send_error_json(409, "Only the home PC can be the processor.")
             values["processor"] = streams.this_pc() if body["processor"] else ""
         if "streamer" in body:
             if body["streamer"]:
@@ -2534,6 +2537,13 @@ def schtasks_post_args(pyw):
             "/TR", f'"{pyw}" "{CODE / "scripts" / "dashboard.py"}" --post']
 
 
+def task_is_guarded(name):
+    """The task exists and its action goes through ~/claude-config's guard.js (role + single-instance lock)."""
+    r = subprocess.run(["schtasks", "/Query", "/TN", name, "/XML"], capture_output=True)
+    out = r.stdout if r.returncode == 0 and isinstance(r.stdout, bytes) else b""
+    return b"guard.js" in out or "guard.js".encode("utf-16-le") in out
+
+
 def make_ico(png, ico):
     subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(png), "-vf", "scale=256:256", str(ico)], check=True)
 
@@ -2547,14 +2557,17 @@ def placeholder_icon(png):
 
 
 def install():
+    common.require_home("install")   # home PC only
     if not ICON_PNG.exists():
         placeholder_icon(ICON_PNG)
     make_ico(ICON_PNG, ICON)
     SHORTCUT.parent.mkdir(parents=True, exist_ok=True)
     ps = shortcut_ps(SHORTCUT, pythonw(), f'"{CODE / "scripts" / "dashboard.py"}" --app', ICON, ROOT)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], check=True)
-    subprocess.run(schtasks_args(pythonw()), check=True, capture_output=True)
-    subprocess.run(schtasks_post_args(pythonw()), check=True, capture_output=True)
+    if not task_is_guarded(TASK_NAME):
+        subprocess.run(schtasks_args(pythonw()), check=True, capture_output=True)
+    if not task_is_guarded(POST_TASK):
+        subprocess.run(schtasks_post_args(pythonw()), check=True, capture_output=True)
     print(f"Start-menu shortcut: {SHORTCUT}")
     print(f"Hourly stats snapshot: Task Scheduler -> '{TASK_NAME}'")
     print(f"Posting queue every 15 min: Task Scheduler -> '{POST_TASK}'")
@@ -2651,4 +2664,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except common.NotHomePC as err:
+        print(err, file=sys.stderr)
+        sys.exit(3)

@@ -3,6 +3,7 @@
 Resumable upload: a POST with the metadata gives a session URL (Location header), a PUT sends the bytes.
 Needs the Google login with the youtube.upload scope (youtube_auth.can_upload). Costs 1,600 quota units.
 """
+import common
 import json
 import time
 import urllib.parse
@@ -28,6 +29,7 @@ def _tags(tags):
 
 def upload(creds, path, title, description, tags, raw=http_raw, http=http_json, now=time.time, on_tokens=None):
     """{"id", "url"} of the new private video."""
+    common.require_home("youtube upload")   # home PC only
     path = Path(path)
     token = youtube_auth.access_token(creds, http=http, now=now, on_tokens=on_tokens)
     meta = {"snippet": {"title": (title or path.stem)[:TITLE_MAX], "description": (description or "")[:DESCRIPTION_MAX],

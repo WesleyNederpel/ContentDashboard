@@ -4,6 +4,7 @@ Auto-posting (notes/auto-posting-design.md): TikTok sends a notification to the 
 in the TikTok app (version 31.8+). Inbox drafts take no caption through the API: I paste it from the dashboard.
 Needs the video.upload scope. At most 5 pending drafts per 24 h.
 """
+import common
 import time
 from pathlib import Path
 
@@ -34,6 +35,7 @@ def _check(resp, what):
 
 def upload(creds, path, http=http_json, raw=http_raw, now=time.time, on_tokens=None):
     """{"publish_id"} of the new inbox draft."""
+    common.require_home("tiktok upload")   # home PC only
     path = Path(path)
     creds, _ = tiktok.valid_creds(creds, http, now, on_tokens)
     size = path.stat().st_size

@@ -36,6 +36,7 @@ import playbook
 import postqueue
 import statsstore
 import streams
+import common
 from common import INBOX, ROOT, TEMP, VIDEO_EXTS
 
 DISCORD_STATUS = TEMP / "discord-status.json"    # written by the Discord bot (state + epoch of its last beat)
@@ -358,6 +359,7 @@ class Watcher:
 
 
 def main():
+    common.require_home("watch")   # home PC only
     watcher = Watcher()
     while True:
         try:
@@ -369,4 +371,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except common.NotHomePC as err:
+        print(err, file=sys.stderr)
+        sys.exit(3)

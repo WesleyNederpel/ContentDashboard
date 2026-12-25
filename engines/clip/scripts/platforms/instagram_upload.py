@@ -8,6 +8,7 @@ Trial Reel: Instagram ignores trial_params on resumable uploads, so it fetches t
 (platforms.tunnel.serve_file): a container with a JSON body (video_url + trial_params), the poll while the link is
 still up, media_publish, then is_shared_to_feed must be false (true = it came out as a normal Reel).
 """
+import common
 import time
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def _trial_upload(creds, path, caption, http, sleep, serve):
 
 def upload(creds, path, caption, trial=False, raw=http_raw, http=http_json, sleep=time.sleep, serve=tunnel.serve_file):
     """{"id", "url"} of the new Reel; a Trial Reel (trial=True) also has "trial_ok" (is_shared_to_feed is false)."""
+    common.require_home("instagram upload")   # home PC only
     token, account = creds.get("access_token"), creds.get("account_id")
     if not is_facebook_token(token) or not account:
         raise PlatformError(NEED_UNIFIED)
