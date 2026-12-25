@@ -22,7 +22,7 @@ Times in data are UTC ISO ("2026-11-24T11:30:00Z"); slots are Dutch time (no tz 
     python scripts/postqueue.py test-upload youtube|tiktok|instagram|instagram-trial "<file>"
     python scripts/postqueue.py batch [on|off|migrate]        # the Trial Reel batch: show / switch / mark batch entries
     python scripts/postqueue.py trial [--views N] [--hours H]  # show / change the Trial Reel settings
-    python scripts/postqueue.py post-now <name> [--game "GTA 6"]   # queue + upload now, any PC
+    python scripts/postqueue.py post-now <name> [--game "GTA 6"]   # queue + upload now, home PC only
 Browser posting (notes/browser-posting-design.md; Claude schedules TikTok/YouTube in Chrome):
     python scripts/postqueue.py today                         # the morning list: slot, name, platforms, caption
     python scripts/postqueue.py approve-day <date> <name>...  # the user's yes; prints the final times
@@ -776,8 +776,8 @@ def _send_batch(data_dir, t, uploaders, root):
 
 def post_now(name, game=None, data_dir=None, now=time.time, uploaders=None, root=None, notes_dir=None,
              lock_file=None):
-    """Queue output/<name>.mp4 (if it isn't yet) and upload it right away, on this PC (no processor check):
-    for a post I want out now from a PC that is not the processor. YouTube private, TikTok inbox draft as usual."""
+    """Queue output/<name>.mp4 (if it isn't yet) and upload it right away (home PC only, no processor check):
+    for a post I want out now, whether or not this PC is the processor. YouTube private, TikTok inbox draft as usual."""
     common.require_home("post-now")   # home PC only
     root = Path(root) if root is not None else statsstore.ROOT
     notes_dir = Path(notes_dir) if notes_dir is not None else root / "notes" / "clips"
