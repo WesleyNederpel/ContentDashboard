@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -56,6 +57,9 @@ from common import (AUDIO_EXTS, CLIP_NOTES, CODE, FFMPEG, IMAGE_EXTS, INBOX, OUT
 from jobs import DryRuns, plans_dir, recycle_bin
 from platforms import instagram, manual, tiktok, twitch, youtube_auth
 from platforms.base import PlatformError, http_json
+
+POST_LOG = TEMP / "post.log"   # the 15-min posting run is pythonw: what it prints goes nowhere
+POST_LOG_MAX = 1024 * 1024       # then the old file moves to post.log.1
 
 PORT = 8765
 IDLE_EXIT = 150       # seconds without a heartbeat (and no job) before the server stops; Edge runs a minimized
@@ -2621,6 +2625,35 @@ def snapshot():
     return 0
 
 
+def _keep_post_lines(lines):
+    """Append the posting run's lines to POST_LOG, each with the local time. A log that cannot be written never
+    stops the posting."""
+    if not lines:
+        return
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        POST_LOG.parent.mkdir(parents=True, exist_ok=True)
+        if POST_LOG.is_file() and POST_LOG.stat().st_size > POST_LOG_MAX:
+            POST_LOG.replace(POST_LOG.with_name(POST_LOG.name + ".1"))
+        with open(POST_LOG, "a", encoding="utf-8") as f:
+            f.writelines(f"{stamp} {line}\n" for line in lines)
+    except OSError:
+        pass
+
+
+def post():
+    """The posting queue once, its lines (why a video waits or failed) kept in POST_LOG."""
+    try:
+        lines = postqueue.run()
+    except Exception:
+        _keep_post_lines(traceback.format_exc().rstrip().splitlines())
+        raise
+    _keep_post_lines(lines)
+    for line in lines:
+        print(line)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group()
@@ -2637,10 +2670,7 @@ def main():
     if args.snapshot:
         return snapshot()
     if args.post:
-        import postqueue
-        for line in postqueue.run():
-            print(line)
-        return 0
+        return post()
     if args.install:
         return install()
     if args.uninstall:
