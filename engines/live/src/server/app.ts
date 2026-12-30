@@ -1,3 +1,6 @@
+import { applyGoals, describeGoals, loadGoals } from '../domain/goals.ts';
+import type { StreamDataFrame } from '../domain/stream-data.ts';
+import type { StreamDataHub } from './stream-data.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -44,6 +47,8 @@ export interface AppDeps {
     /** windowStart: start of the session the credits are for (open or just closed). */
     refresh: (windowStart: Date) => Promise<void>;
   };
+  /** Live numbers for the /stream overlays. Without it they show chat only. */
+  streamData?: Pick<StreamDataHub, 'subTotal' | 'push' | 'subscribe'>;
 }
 
 const MIME: Record<string, string> = {
@@ -199,6 +204,8 @@ export function createApp(deps: AppDeps): Server {
         ? 'overlay/index.html'
         : rawPath === '/chat' || rawPath === '/chat/'
           ? 'chat/index.html'
+          : rawPath === '/stream' || rawPath === '/stream/'
+            ? 'stream/index.html'
           : rawPath === '/paneel' || rawPath === '/paneel/'
             ? 'panel/index.html'
             : decoded;
@@ -214,6 +221,9 @@ export function createApp(deps: AppDeps): Server {
       send(res, 404, 'text/plain; charset=utf-8', 'Niet gevonden');
     }
   }
+
+  /** The goals as the panel shows them; no count yet (Twitch not reached) is null. */
+  const goalsNow = () => describeGoals(store, loadGoals(store), deps.streamData?.subTotal ?? null);
 
   function notAllowed(res: ServerResponse, allow: string): void {
     sendStatus(res, 405, { error: 'Methode niet toegestaan.' }, { allow });
@@ -235,6 +245,18 @@ export function createApp(deps: AppDeps): Server {
         else {
           store.putSetting('credits', result.settings);
           sendStatus(res, 200, loadSettings(store));
+        }
+      } else notAllowed(res, 'GET, HEAD, PUT');
+      return true;
+    }
+    if (path === '/api/goals') {
+      if (isRead) sendJson(res, goalsNow());
+      else if (method === 'PUT') {
+        const result = applyGoals(store, await readJson(req), deps.streamData?.subTotal ?? null);
+        if (!result.ok) sendStatus(res, 400, { errors: result.errors });
+        else {
+          deps.streamData?.push();
+          sendStatus(res, 200, goalsNow());
         }
       } else notAllowed(res, 'GET, HEAD, PUT');
       return true;
@@ -514,9 +536,9 @@ export function createApp(deps: AppDeps): Server {
   });
 
   function onLiveClient(ws: WebSocket): void {
-    let role: 'overlay' | 'chat' | null = null;
+    let role: 'overlay' | 'chat' | 'stream' | null = null;
     let unsubscribe: (() => void) | null = null;
-    const sendFrame = (f: ChatFrame): void => {
+    const sendFrame = (f: ChatFrame | StreamDataFrame): void => {
       if (ws.readyState !== ws.OPEN) return;
       try {
         ws.send(JSON.stringify(f));
@@ -543,7 +565,7 @@ export function createApp(deps: AppDeps): Server {
       role = null;
     };
     ws.on('message', (data) => {
-      if (role === 'chat') return;
+      if (role === 'chat' || role === 'stream') return;
       try {
         const msg: unknown = JSON.parse(String(data));
         if (role === 'overlay') {
@@ -561,6 +583,15 @@ export function createApp(deps: AppDeps): Server {
           status.chatClients += 1;
           sendFrame({ type: 'chatHistory', messages: deps.chat.history() });
           unsubscribe = deps.chat.subscribe(sendFrame);
+        } else if (wanted === 'stream') {
+          role = 'stream';
+          sendFrame({ type: 'chatHistory', messages: deps.chat.history() });
+          const offChat = deps.chat.subscribe(sendFrame);
+          const offData = deps.streamData?.subscribe(sendFrame);
+          unsubscribe = () => {
+            offChat();
+            offData?.();
+          };
         }
       } catch {
         // ignore anything that is not a hello

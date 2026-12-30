@@ -12,6 +12,7 @@ const fontFiles = join(dirname(createRequire(import.meta.url).resolve('@fontsour
 const overlayOut = join(out, 'overlay');
 const chatOut = join(out, 'chat');
 const panelOut = join(out, 'panel');
+const streamOut = join(out, 'stream');
 const fontsOut = join(out, 'fonts');
 
 rmSync(out, { recursive: true, force: true });
@@ -19,6 +20,7 @@ mkdirSync(overlayOut, { recursive: true });
 mkdirSync(fontsOut, { recursive: true });
 mkdirSync(chatOut, { recursive: true });
 mkdirSync(panelOut, { recursive: true });
+mkdirSync(streamOut, { recursive: true });
 
 await build({
   entryPoints: [join(root, 'web', 'overlay', 'main.ts')],
@@ -50,6 +52,18 @@ await build({
   logLevel: 'warning',
 });
 
+await build({
+  entryPoints: [join(root, 'web', 'stream', 'main.ts')],
+  outfile: join(streamOut, 'main.js'),
+  bundle: true,
+  format: 'esm',
+  target: 'chrome120',
+  minify: true,
+  logLevel: 'warning',
+});
+
+for (const f of ['index.html', 'stream.css']) copyFileSync(join(root, 'web', 'stream', f), join(streamOut, f));
+for (const d of ['fonts', 'img']) cpSync(join(root, 'web', 'stream', d), join(streamOut, d), { recursive: true });
 for (const f of ['index.html', 'panel.css']) copyFileSync(join(root, 'web', 'panel', f), join(panelOut, f));
 for (const f of ['index.html', 'chat.css']) copyFileSync(join(root, 'web', 'chat', f), join(chatOut, f));
 cpSync(join(root, 'web', 'chat', 'icons'), join(chatOut, 'icons'), { recursive: true });
@@ -59,4 +73,4 @@ for (const w of [400, 500, 600]) {
   const name = `inter-latin-${w}-normal.woff2`;
   copyFileSync(join(fontFiles, name), join(fontsOut, name));
 }
-console.log(`Built overlay, chat and panel to ${out}`);
+console.log(`Built overlay, chat, stream and panel to ${out}`);

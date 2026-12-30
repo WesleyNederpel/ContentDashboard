@@ -11,8 +11,10 @@ import { twitchChatSink } from './chat/twitch.ts';
 import { DonoLinkLink, type DonoLinkSecrets } from './donolink/link.ts';
 import { DonoLinkPoller } from './donolink/poller.ts';
 import { createApp } from './server/app.ts';
+import { StreamDataHub } from './server/stream-data.ts';
 import type { AppStatus } from './status.ts';
 import { TwitchAuth } from './twitch/auth.ts';
+import { fetchLatestFollower, fetchSubTotal } from './twitch/channel-stats.ts';
 import { fetchFollowers } from './twitch/followers.ts';
 import { EventSubClient } from './twitch/eventsub.ts';
 import { SecretStore, dpapiProtector } from './twitch/secrets.ts';
@@ -104,6 +106,14 @@ const donolinkPoller = new DonoLinkPoller({
 });
 let donolinkRecheck: ReturnType<typeof setInterval> | null = null;
 
+const helix = { auth, fetch, log, helixUrl: config.helixUrl };
+const streamData = new StreamDataHub({
+  store,
+  log,
+  latestFollower: () => fetchLatestFollower(helix),
+  subTotal: () => fetchSubTotal(helix),
+});
+
 const server = createApp({
   store,
   auth,
@@ -116,6 +126,7 @@ const server = createApp({
   onTwitchLogin: onAuthed,
   youtubeAuth,
   onYouTubeLogin: () => youtubeChat.start(),
+  streamData,
   donolink: { link: donolinkLink, refresh: (windowStart) => donolinkPoller.refresh(windowStart) },
 });
 
@@ -127,6 +138,7 @@ function shutdown(signal: string): void {
   eventsub.stop();
   youtubeChat.stop();
   donolinkPoller.stop();
+  streamData.stop();
   if (donolinkRecheck) clearInterval(donolinkRecheck);
   server.close();
   server.closeAllConnections();

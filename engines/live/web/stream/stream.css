@@ -1,0 +1,105 @@
+@font-face { font-family: 'Bricolage'; src: url('/stream/fonts/bricolage-grotesque.woff2') format('woff2'); font-weight: 200 800; font-stretch: 75% 100%; }
+@font-face { font-family: 'Figtree'; src: url('/stream/fonts/figtree.woff2') format('woff2'); font-weight: 300 900; }
+
+:root {
+  --anthracite: #2A2C2E;
+  --deep: #1D1E20;
+  --walnut: #5A3B2A;
+  --walnut-edge: #7A4F36;
+  --green-edge: #3F6B4E;
+  --linen: #F1E9DC;
+  --amber: #E9A23B;
+  --grey: #A79E91;
+  --shadow: 0 3px 0 rgba(0, 0, 0, .25), 0 10px 18px rgba(0, 0, 0, .45);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { background: transparent; }
+
+/* Made for a 1920 x 1080 browser source. Backgrounds go on elements inside body: OBS clears body's. */
+#stream {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  font-family: Figtree, 'Segoe UI', sans-serif;
+  color: var(--linen);
+}
+
+.block { position: relative; background: var(--anthracite); box-shadow: var(--shadow); border-left: 10px solid var(--green-edge); }
+.tape { position: absolute; top: -8px; left: 50%; width: 56px; height: 16px; margin-left: -28px; background: rgba(241, 233, 220, .6); transform: rotate(-4deg); }
+
+.label { font-family: Bricolage, sans-serif; font-weight: 700; font-stretch: 80%; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--grey); white-space: nowrap; }
+.value { display: flex; align-items: baseline; gap: 10px; font-family: Bricolage, sans-serif; font-weight: 800; font-stretch: 88%; font-size: 22px; line-height: 1.05; white-space: nowrap; }
+.value em { font-style: normal; color: var(--amber); }
+
+.name { max-width: 160px; overflow: hidden; }
+.name > span { display: inline-block; padding: 0 3px; }
+.name.slide { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 14px), transparent); }
+.name.slide > span { padding: 0 12px; animation: slide 9s ease-in-out infinite alternate; }
+@keyframes slide { 0%, 20% { transform: none; } 80%, 100% { transform: translateX(calc(var(--over) - 18px)); } }
+
+/* goals */
+.goals { position: absolute; display: flex; flex-direction: column; gap: 16px; }
+.goal { padding: 10px 16px 12px; transform: rotate(-1deg); }
+.goal + .goal { transform: rotate(.8deg); border-left-color: var(--walnut-edge); }
+.goal .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.goal .left { min-width: 0; }
+.goal .title { font-family: Bricolage, sans-serif; font-weight: 800; font-stretch: 88%; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 3 px up: room for the horns under the digits */
+.goal .numbers { position: relative; top: -3px; flex: none; font-family: Bricolage, sans-serif; font-weight: 800; font-size: 18px; white-space: nowrap; }
+.goal .of { color: var(--grey); }
+.track { position: relative; height: 10px; background: var(--deep); border: 0 solid var(--deep); border-width: 0 2px; }
+/* the body is 8 px thick: bottom 1 px above the bottom of the track */
+.track svg { position: absolute; left: 0; top: 9px; width: 1px; height: 1px; overflow: visible; }
+
+/* chat */
+.chat { position: absolute; background: rgba(42, 44, 46, .55); }
+.chat .tag { position: absolute; z-index: 1; left: 24px; top: -16px; padding: 4px 14px; background: var(--walnut); font-family: Bricolage, sans-serif; font-weight: 800; font-size: 18px; transform: rotate(-2deg); box-shadow: var(--shadow); }
+.msgs { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 14px; font-size: 15.5px; line-height: 1.35; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.msg { flex: none; overflow-wrap: anywhere; }
+.msg b { font-weight: 800; }
+.msg.bot { color: #B9B0A3; font-size: .87em; opacity: .85; }
+.msg .emote { height: 1.5em; margin: -.2em .05em; vertical-align: middle; }
+
+.dragon { position: absolute; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .45)); }
+
+/* ---------- facecam ---------- */
+.facecam .goals { left: 34px; top: 30px; width: 340px; }
+.facecam .chat { right: 30px; top: 120px; bottom: 34px; width: 490px; background: rgba(42, 44, 46, .3); }
+.facecam .chat .tag { top: -20px; padding: 6px 18px; font-size: 22px; }
+.facecam .msgs { gap: 12px; padding: 24px; font-size: 21px; }
+.facecam .dragon { left: 1696px; top: 41px; width: 230px; }
+.strip { position: absolute; left: 34px; bottom: 34px; display: flex; align-items: center; gap: 16px; }
+.strip .logo { height: 40px; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .6)); }
+.strip .block { padding: 8px 14px 9px; border-left-width: 9px; }
+.strip .block:nth-child(even) { border-left-color: var(--walnut-edge); transform: rotate(-1.2deg); }
+.strip .block:nth-child(odd) { transform: rotate(1.2deg); }
+.strip .tape { width: 50px; height: 15px; margin-left: -25px; }
+
+/* ---------- gameplay and Words on Stream ---------- */
+.gameplay .goals { right: 34px; top: 34px; width: 360px; }
+.wos .goals { right: 34px; top: 34px; width: 404px; }
+/* The frame is a border, so the camera underneath shows through the middle. */
+.cam { position: absolute; width: 404px; height: 270px; border: 6px solid var(--anthracite); border-bottom-width: 48px; box-shadow: var(--shadow); transform: rotate(-.6deg); }
+.gameplay .cam { left: 40px; top: 405px; }
+.wos .cam { left: 1486px; top: 390px; }
+.cam .tape { top: -15px; width: 58px; height: 17px; margin-left: -29px; }
+.cam .logo { position: absolute; right: -12px; top: -20px; padding: 5px 9px; background: var(--anthracite); box-shadow: 0 3px 8px rgba(0, 0, 0, .5); }
+.cam .logo img { display: block; height: 15px; }
+.cam .bar { position: absolute; left: 6px; right: 6px; bottom: -41px; height: 36px; display: flex; align-items: center; justify-content: space-between; }
+.cam .label { font-size: 11px; letter-spacing: 1.3px; }
+.cam .value { font-size: 18px; }
+.cam .name { max-width: 220px; margin-left: -3px; }
+.dots { display: flex; gap: 5px; margin-left: auto; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(241, 233, 220, .25); }
+.dots i.on { background: var(--amber); }
+.gameplay .chat { left: 40px; bottom: 30px; width: 404px; height: 335px; }
+.wos .chat { left: 1486px; bottom: 30px; width: 404px; height: 300px; }
+.gameplay .dragon, .wos .dragon { width: 182px; transform: rotate(-.5deg) scaleX(-1); }
+.gameplay .dragon { left: 18px; top: 345px; }
+.wos .dragon { left: 1464px; top: 332px; }
+
+.join { position: absolute; left: 1030px; top: 762px; width: 428px; height: 172px; display: flex; align-items: center; padding: 0 22px; border-left-width: 8px; transform: rotate(-1deg); font-family: Bricolage, sans-serif; font-weight: 800; font-stretch: 88%; font-size: 40px; line-height: 1.05; }
+.join em { font-style: normal; color: var(--amber); }

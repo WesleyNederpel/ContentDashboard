@@ -16,6 +16,7 @@ import { SessionManager } from '../../src/domain/sessions.ts';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings.ts';
 import type { Follower } from '../../src/domain/types.ts';
 import { createApp } from '../../src/server/app.ts';
+import { StreamDataHub } from '../../src/server/stream-data.ts';
 import type { AppStatus } from '../../src/status.ts';
 import { AuthError, type TwitchAuth } from '../../src/twitch/auth.ts';
 import type { YouTubeAuth } from '../../src/youtube/auth.ts';
@@ -86,7 +87,10 @@ async function setup(
     ...authOver,
   };
   const config = { ...loadConfig({ STREAM_CREDITS_DATA_DIR: dir }), webRoot };
+  const streamData = new StreamDataHub({ store, log, latestFollower: async () => null, subTotal: async () => null });
+  cleanups.push(() => streamData.stop());
   const server: Server = createApp({
+    streamData,
     store,
     auth: auth as unknown as TwitchAuth,
     status,
@@ -1084,4 +1088,32 @@ test('GET /api/credits?test=1 never refreshes donations', async () => {
   await enableDonations(t);
   assert.equal((await get(t.port, '/api/credits?test=1')).status, 200);
   assert.equal(f.calls.refreshed, 0);
+});
+
+test('goals: GET shows them, PUT validates and stores', async () => {
+  const { port } = await setup();
+  const off = { enabled: false, title: '', target: 0 };
+  const donation = { enabled: true, title: 'Nieuwe PC', target: 250000, current: 154500 };
+  const put = (body: unknown) => send(port, 'PUT', '/api/goals', JSON.stringify(body), { origin: ORIGIN(port), 'content-type': 'application/json' });
+  assert.equal((await put({ donation: { ...donation, title: '' }, subs: off })).status, 400);
+  assert.equal((await put({ donation, subs: off })).status, 200);
+  assert.deepEqual(JSON.parse((await get(port, '/api/goals')).body), { donation, subs: { ...off, current: null } });
+});
+
+test('a stream client gets the chat and the live numbers', async () => {
+  const { port, chat } = await setup();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/live`);
+  const types: string[] = [];
+  cleanups.push(() => ws.terminate());
+  ws.on('message', (d) => types.push((JSON.parse(String(d)) as { type: string }).type));
+  await new Promise((r) => ws.on('open', r));
+  ws.send(JSON.stringify({ type: 'hello', role: 'stream' }));
+  const until = async (n: number) => {
+    for (let i = 0; i < 100 && types.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  await until(2);
+  chat.add({ id: 'tw:1' } as ChatMessage);
+  await until(3);
+  assert.deepEqual(types, ['chatHistory', 'streamData', 'chat']);
+  ws.close();
 });

@@ -44,11 +44,12 @@ Status: <http://127.0.0.1:4790/api/status>. Overlay: <http://127.0.0.1:4790/over
 
 ## Paneel
 
-Open <http://127.0.0.1:4790/paneel> om de app te beheren. Het paneel heeft vijf tabs:
+Open <http://127.0.0.1:4790/paneel> om de app te beheren. Het paneel heeft zes tabs:
 
 - **Status**: toont of Twitch, YouTube, de overlay en de chat-vensters verbonden zijn, plus de open sessie met tellingen. Met "Koppelen" of "Opnieuw koppelen" log je in bij Twitch of YouTube. Bestaande installaties klikken één keer op "Opnieuw koppelen" bij Twitch om Nieuwe volgers toe te staan (`moderator:read:followers`); tot die tijd blijft die sectie weg uit de credits.
 - **Credits**: sleep de secties in een andere volgorde, zet ze aan of uit en stel het aantal en de titel per sectie in (Nieuwe volgers toont iedereen en heeft geen aantal). Ook de openings- en sluitingsteksten, de Giftsub-ontvangers in de Subs-lijst en extra uitgesloten accounts stel je hier in.
 - **Vormgeving**: accentkleur, scrolsnelheid, breedte van de kolom, kant van het scherm (links of rechts), donkerte van de achtergrond en ruimte tussen secties, met een voorbeeld dat direct meebeweegt.
+- **Goals**: het donatiedoel en subdoel van de stream-overlays: naam, doel, stand en aan of uit.
 - **Gegevens**: bekijk de sessies en de credits die getoond zijn, sluit de huidige sessie af of start een nieuwe.
 - **Testen**: een voorbeeld met testgegevens en je opgeslagen instellingen. "Speel af in OBS" speelt de testcredits over je scene, maar alleen als `Ending` live in Program staat en OBS niet streamt. Testgegevens komen nooit in je echte credits.
 
@@ -77,6 +78,23 @@ Eén pagina `/chat` voor alle chatbronnen (Twitch en YouTube). Parameters in de 
 | `Chat` | StartingSoon, BeRightBack (ook in de verticale canvas) | `http://127.0.0.1:4790/chat?size=42` | 750 × 450 |
 | `ChatBottom` | Main, WoS | `http://127.0.0.1:4790/chat?size=32` | 750 × 450 |
 | `Chatbox` | JustChatting | `http://127.0.0.1:4790/chat?size=28&bg=0.15` | 600 × 1080 |
+
+### Stream-overlays
+
+Eén pagina `/stream` met doelen, laatste volger/sub/donatie/bits, chat en de draken. Per scene één Browser Source van **1920 × 1080** op positie 0, 0, bovenop de andere bronnen.
+
+| Scene | URL |
+|---|---|
+| Facecam | `http://127.0.0.1:4790/stream?scene=facecam` |
+| Gameplay | `http://127.0.0.1:4790/stream?scene=gameplay` |
+| Words on Stream | `http://127.0.0.1:4790/stream?scene=wos` |
+
+- Met `&demo=1` achter de URL zie je voorbeeldgegevens, handig om alles neer te zetten. Haal het weg voor je live gaat.
+- Het camkader is doorzichtig: zet je camera eronder, 396 × 223 (16:9), op positie **44, 408** (gameplay) of **1490, 393** (Words on Stream).
+- Words on Stream: zet het bord links (ongeveer 1420 px breed, vanaf x = 30) en een kleurbron `#430073` helemaal onderaan.
+- De doelen stel je in bij de tab **Goals**. Donaties via DonoLink tellen vanzelf mee zolang de app draait. Kwam er een donatie binnen terwijl de app uit stond, pas dan "Collected so far" aan.
+- Het aantal subs en de nieuwste volger komen van Twitch en verversen elke 30 seconden zolang er een overlay open staat. De laatste sub, donatie en bits komen uit wat de app zelf heeft opgeslagen.
+- Een naam of blok zonder gegevens blijft verborgen.
 
 ## Autostart
 

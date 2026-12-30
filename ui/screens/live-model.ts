@@ -7,6 +7,9 @@ export function obsUrls(): { label: string; url: string }[] {
   return [
     { label: 'Credits overlay', url: `${LIVE_BASE}/overlay` },
     { label: 'Chat', url: `${LIVE_BASE}/chat` },
+    { label: 'Stream: facecam', url: `${LIVE_BASE}/stream?scene=facecam` },
+    { label: 'Stream: gameplay', url: `${LIVE_BASE}/stream?scene=gameplay` },
+    { label: 'Stream: Words on Stream', url: `${LIVE_BASE}/stream?scene=wos` },
   ];
 }
 

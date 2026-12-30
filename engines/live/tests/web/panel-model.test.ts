@@ -230,7 +230,7 @@ test('donationsNote only appears when DonoLink is not configured', () => {
 });
 
 test('tab labels are English', () => {
-  assert.deepEqual(TABS.map((t) => TAB_LABELS[t]), ['Status', 'Credits', 'Style', 'Data', 'Test']);
+  assert.deepEqual(TABS.map((t) => TAB_LABELS[t]), ['Status', 'Credits', 'Style', 'Goals', 'Data', 'Test']);
 });
 
 test('fieldLabel gives English names for every settings field', () => {

@@ -1,6 +1,7 @@
 import { setTransport } from '../../engines/live/web/panel/api.ts';
 import { showCredits } from '../../engines/live/web/panel/credits-tab.ts';
 import { showData } from '../../engines/live/web/panel/data-tab.ts';
+import { showGoals } from '../../engines/live/web/panel/goals-tab.ts';
 import { TABS, TAB_LABELS, type TabId } from '../../engines/live/web/panel/model.ts';
 import { showStatus, type ConnectButton } from '../../engines/live/web/panel/status-tab.ts';
 import { showStyle } from '../../engines/live/web/panel/style-tab.ts';
@@ -79,6 +80,7 @@ export const liveScreen: ScreenDef = {
       if (tab === 'status') showStatus(view, token, current, connectButton);
       else if (tab === 'credits') showCredits(view, token, current);
       else if (tab === 'vormgeving') showStyle(view, token, current);
+      else if (tab === 'doelen') showGoals(view, token, current);
       else if (tab === 'gegevens') showData(view, token, current);
       else showTest(view, token, current);
     };

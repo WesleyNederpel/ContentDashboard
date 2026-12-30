@@ -5,13 +5,14 @@ import type { DonoLinkInfo, DonoLinkState } from '../../src/donolink/link.ts';
 import type { SessionOrigin } from '../../src/domain/types.ts';
 import type { SessionSummary } from '../../src/domain/summary.ts';
 
-export const TABS = ['status', 'credits', 'vormgeving', 'gegevens', 'testen'] as const;
+export const TABS = ['status', 'credits', 'vormgeving', 'doelen', 'gegevens', 'testen'] as const;
 export type TabId = (typeof TABS)[number];
 
 export const TAB_LABELS: Record<TabId, string> = {
   status: 'Status',
   credits: 'Credits',
   vormgeving: 'Style',
+  doelen: 'Goals',
   gegevens: 'Data',
   testen: 'Test',
 };
@@ -249,4 +250,12 @@ export function donolinkDetail(info: DonoLinkInfo | null): string | null {
 /** Note under the Donateurs section row on the Credits tab; null when DonoLink is usable or its state is unknown. */
 export function donationsNote(s: DonoLinkState | null): string | null {
   return s === 'not_configured' ? 'Only works once DonoLink is linked (Status).' : null;
+}
+
+/** Euros as typed ('2.500', '12,50', '12.5') to cents; NaN when it is not an amount. */
+export function parseEuros(text: string): number {
+  const s = text.replace(/[€\s]/g, '');
+  const m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:[.,](\d{1,2}))?$/.exec(s);
+  if (!m) return Number.NaN;
+  return Number(m[1]!.replaceAll('.', '')) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
 }

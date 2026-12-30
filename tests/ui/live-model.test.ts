@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { liveEngineMessage, liveOffText, obsUrls } from '../../ui/screens/live-model.ts';
 
-test('obsUrls lists the two OBS browser-source URLs, unchanged', () => {
+test('obsUrls lists the OBS browser-source URLs', () => {
   assert.deepEqual(obsUrls(), [
     { label: 'Credits overlay', url: 'http://127.0.0.1:4790/overlay' },
     { label: 'Chat', url: 'http://127.0.0.1:4790/chat' },
+    { label: 'Stream: facecam', url: 'http://127.0.0.1:4790/stream?scene=facecam' },
+    { label: 'Stream: gameplay', url: 'http://127.0.0.1:4790/stream?scene=gameplay' },
+    { label: 'Stream: Words on Stream', url: 'http://127.0.0.1:4790/stream?scene=wos' },
   ]);
 });
 

@@ -290,6 +290,44 @@ export class Store {
       }));
   }
 
+  /** Newest event of one of these types over all real sessions; fully refunded donations are skipped. */
+  latestEvent(types: readonly PaidType[]): { user: Person | null; amount: number } | null {
+    if (types.length === 0) return null;
+    const r = this.#db
+      .prepare(
+        `SELECT e.user_id, e.user_login, e.user_name, e.amount - e.refunded_cents AS net
+         FROM events e JOIN sessions s ON s.id = e.session_id
+         WHERE s.is_test = 0 AND e.type IN (${types.map(() => '?').join(',')}) AND e.amount > e.refunded_cents
+         ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`,
+      )
+      .get(...types);
+    if (!r) return null;
+    return {
+      user:
+        r.user_id === null
+          ? null
+          : { id: r.user_id as string, login: r.user_login as string, name: r.user_name as string },
+      amount: r.net as number,
+    };
+  }
+
+  /** Id of the newest stored event (0 without events). Ids only grow, so it marks "from here on". */
+  lastEventId(): number {
+    return (this.#db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM events').get() as { id: number }).id;
+  }
+
+  /** Donated cents, refunds taken off, in real sessions, stored after the event with this id. */
+  donatedAfter(eventId: number): number {
+    const r = this.#db
+      .prepare(
+        `SELECT COALESCE(SUM(e.amount - e.refunded_cents), 0) AS total
+         FROM events e JOIN sessions s ON s.id = e.session_id
+         WHERE s.is_test = 0 AND e.type = 'donation' AND e.id > ?`,
+      )
+      .get(eventId) as { total: number };
+    return r.total;
+  }
+
   saveSnapshot(sessionId: number, json: string, at: Date): number {
     const r = this.#db
       .prepare('INSERT INTO snapshots (session_id, created_at, json) VALUES (?, ?, ?)')
