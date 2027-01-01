@@ -62,36 +62,47 @@ export function goalText(g: StreamGoal, money: boolean): GoalText {
   };
 }
 
-const NAME_COLORS = ['#E9A23B', '#E7C9A0', '#A9D3B2', '#F0B25A'] as const;
+const CHAT_BG = luminance([42, 44, 46]);
+const MIN_CONTRAST = 4;
 
-/** A brand colour per chatter, always the same one for the same person. */
-export function nameColor(userId: string): string {
-  let h = 0;
-  for (const c of userId) h = (h * 31 + c.codePointAt(0)!) >>> 0;
-  return NAME_COLORS[h % NAME_COLORS.length]!;
+function luminance(rgb: readonly number[]): number {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 
-/** A chat line in the overlay style: name, message and emotes; bots smaller and grey. */
-export function renderChatLine(m: ChatMessage): ViewNode {
-  if (m.streak !== null) {
-    return {
-      tag: 'div',
-      className: 'msg',
-      children: [
-        { tag: 'b', text: m.name, style: { color: nameColor(m.userId) } },
-        { tag: 'span', text: ` kijkt al ${m.streak} streams op rij!` },
-      ],
-    };
+/** The chatter's own colour; one that is too dark for the chat background is mixed with white until it reads. */
+export function readableColor(hex: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return '#F1E9DC';
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  for (let mix = 0; mix <= 1; mix += 0.05) {
+    const c = rgb.map((v) => Math.round(v + (255 - v) * mix));
+    if ((luminance(c) + 0.05) / (CHAT_BG + 0.05) >= MIN_CONTRAST) return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
   }
+  return '#ffffff';
+}
+
+/** A chat line in the overlay style: badges, name in the chatter's colour, message and emotes; bots smaller and grey. */
+export function renderChatLine(m: ChatMessage): ViewNode {
   const bot = DEFAULT_BOTS.includes(m.name.toLowerCase());
-  const color = bot ? null : nameColor(m.userId);
-  const children: ViewNode[] = [{ tag: 'b', text: m.name, ...(color ? { style: { color } } : {}) }, { tag: 'span', text: m.action ? ' ' : ': ' }];
+  const color = readableColor(m.color);
+  const children: ViewNode[] = [];
+  const image = (className: string, url: string, alt: string): void => {
+    const src = safeImageUrl(url);
+    if (src !== null) children.push({ tag: 'img', className, attrs: { src, alt } });
+  };
+  for (const b of m.badges) image('badge', b.url, b.title);
+  children.push({ tag: 'b', text: m.name, ...(bot ? {} : { style: { color } }) });
+  if (m.streak !== null) {
+    children.push({ tag: 'span', text: ` kijkt al ${m.streak} streams op rij!` });
+    return { tag: 'div', className: 'msg', children };
+  }
+  children.push({ tag: 'span', text: m.action ? ' ' : ': ' });
   for (const p of m.parts) {
-    if (p.kind === 'text') children.push({ tag: 'span', text: p.text });
-    else {
-      const src = safeImageUrl(p.url);
-      if (src !== null) children.push({ tag: 'img', className: 'emote', attrs: { src, alt: p.alt } });
-    }
+    if (p.kind === 'text') children.push({ tag: 'span', text: p.text, ...(m.action && !bot ? { style: { color } } : {}) });
+    else image('emote', p.url, p.alt);
   }
   return { tag: 'div', className: bot ? 'msg bot' : 'msg', children };
 }

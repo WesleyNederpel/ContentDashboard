@@ -98,3 +98,19 @@ test('latest items: newest first, no test data, no refunded donation, anonymous 
     bits: { name: 'Bits', amount: 300 },
   });
 });
+
+test('donations made while the app was off count for the goal and as the latest one, not for a session', () => {
+  const { store, add, view } = setup();
+  const off = (externalId: string, name: string | null, cents: number, minute: number) =>
+    store.insertOfflineDonation({ externalId, name, cents, refundedCents: 0, occurredAt: new Date(NOW.getTime() + minute * 60_000) });
+  off('d1', 'Eerder', 900, 1);
+  applyGoals(store, { donation: goal({ current: 1000 }), subs: goal({ enabled: false }) }, null);
+  add('donation', 'Live', 200, 5);
+  assert.equal(off('d2', 'Nacht', 500, 9), true);
+  assert.equal(off('d2', 'Nacht', 500, 9), false);
+  assert.equal(view().donation.current, 1700);
+  assert.deepEqual(buildStreamData(store, null, null).latest.donation, { name: 'Nacht', amount: 500 });
+  assert.equal(store.updateRefund('donolink', 'd2', 500), true);
+  assert.equal(view().donation.current, 1200);
+  assert.deepEqual(buildStreamData(store, null, null).latest.donation, { name: 'Live', amount: 200 });
+});

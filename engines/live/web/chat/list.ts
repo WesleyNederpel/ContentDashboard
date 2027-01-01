@@ -27,6 +27,8 @@ export function chatList(listEl: HTMLElement, render: (m: ChatMessage) => ViewNo
       if (shown.has(m.id)) continue;
       try {
         const el = buildNode(render(m));
+        // A badge that does not load would show its title as text in front of the name.
+        for (const img of el.querySelectorAll('img.badge')) img.addEventListener('error', () => img.remove());
         shown.set(m.id, el);
         listEl.appendChild(el);
       } catch {

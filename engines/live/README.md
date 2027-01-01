@@ -92,8 +92,9 @@ Eén pagina `/stream` met doelen, laatste volger/sub/donatie/bits, chat en de dr
 - Met `&demo=1` achter de URL zie je voorbeeldgegevens, handig om alles neer te zetten. Haal het weg voor je live gaat.
 - Het camkader is doorzichtig: zet je camera eronder, 396 × 223 (16:9), op positie **44, 408** (gameplay) of **1490, 393** (Words on Stream).
 - Words on Stream: zet het bord links (ongeveer 1420 px breed, vanaf x = 30) en een kleurbron `#430073` helemaal onderaan.
-- De doelen stel je in bij de tab **Goals**. Donaties via DonoLink tellen vanzelf mee zolang de app draait. Kwam er een donatie binnen terwijl de app uit stond, pas dan "Collected so far" aan.
+- De doelen stel je in bij de tab **Goals**. Donaties via DonoLink tellen vanzelf mee. Donaties van toen de app uit stond, worden opgehaald zodra de app weer start; die komen niet in de eindcredits.
 - Het aantal subs en de nieuwste volger komen van Twitch en verversen elke 30 seconden zolang er een overlay open staat. De laatste sub, donatie en bits komen uit wat de app zelf heeft opgeslagen.
+- De chat gebruikt ieders eigen Twitch-kleur en badges. Kleuren die te donker zijn om te lezen, worden iets lichter.
 - Een naam of blok zonder gegevens blijft verborgen.
 
 ## Autostart

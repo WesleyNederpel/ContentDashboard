@@ -31,7 +31,7 @@ export function buildStreamData(store: Store, follower: string | null, subTotal:
     latest: {
       follower: follower === null ? null : { name: follower, amount: null },
       sub: latest(['sub', 'resub'], false),
-      donation: latest(['donation'], true),
+      donation: store.latestDonation(),
       bits: latest(['cheer'], true),
     },
     goals: { donation: goal(goals.donation), subs: goal(goals.subs) },

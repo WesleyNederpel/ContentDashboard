@@ -1,6 +1,18 @@
 import type { ChatFrame, ChatMessage } from '../../src/chat/types.ts';
 import type { StreamDataFrame } from '../../src/domain/stream-data.ts';
 
+const badge = (id: string, title: string) => ({ url: `https://static-cdn.jtvnw.net/badges/v1/${id}/2`, title });
+const MOD = badge('3267646d-33f0-4b17-b3df-f923a41db1d0', 'Moderator');
+const VIP = badge('b817aba4-fad8-49e2-b88a-7cc744dfa6ec', 'VIP');
+const SUB = badge('5d9f2208-5dd8-11e7-8513-2ff4adfae661', 'Subscriber');
+const PEOPLE: Record<string, { color: string; badges: ChatMessage['badges'] }> = {
+  footballnlfeyenoord: { color: '#FF0000', badges: [] },
+  emmajtv: { color: '#FF69B4', badges: [MOD, SUB] },
+  Chimieeeeee: { color: '#0000FF', badges: [SUB] },
+  donolinknl: { color: '#808080', badges: [MOD] },
+  Kaasbaas_07: { color: '#00FF7F', badges: [VIP] },
+};
+
 const LINES: Array<[string, string]> = [
   ['footballnlfeyenoord', 'Jo'],
   ['emmajtv', 'avond allemaal!'],
@@ -21,8 +33,8 @@ export const DEMO_CHAT: ChatFrame = {
       platform: 'twitch',
       userId: name,
       name,
-      color: '#ffffff',
-      badges: [],
+      color: PEOPLE[name]!.color,
+      badges: PEOPLE[name]!.badges,
       mod: false,
       action: false,
       reply: null,

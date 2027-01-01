@@ -64,6 +64,15 @@ CREATE TABLE seen_messages (
 const MIGRATIONS: string[] = [
   SCHEMA_V1,
   'ALTER TABLE events ADD COLUMN gifted INTEGER NOT NULL DEFAULT 0;',
+  // Donations made while the app was off: they count for the goal but belong to no session (so not to any credits).
+  `CREATE TABLE offline_donations (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     external_id TEXT NOT NULL UNIQUE,
+     user_name TEXT,
+     amount INTEGER NOT NULL,
+     refunded_cents INTEGER NOT NULL DEFAULT 0,
+     occurred_at TEXT NOT NULL
+   );`,
 ];
 
 type Row = Record<string, unknown>;
@@ -76,6 +85,11 @@ function toSession(r: Row): SessionRow {
     origin: r.origin as SessionOrigin,
     isTest: r.is_test === 1,
   };
+}
+
+export interface DonationMark {
+  afterEventId: number;
+  afterOfflineId: number;
 }
 
 export class Store {
@@ -228,15 +242,17 @@ export class Store {
     return Number(r.changes) > 0;
   }
 
-  /** Sets the refunded amount of an existing event; true only when a row actually changed. */
+  /** Sets the refunded amount of a stored event or offline donation; true only when a row actually changed. */
   updateRefund(source: EventSource, externalId: string, refundedCents: number): boolean {
-    const r = this.#db
-      .prepare(
-        `UPDATE events SET refunded_cents = ?
-         WHERE source = ? AND external_id = ? AND refunded_cents <> ?`,
-      )
+    const event = this.#db
+      .prepare('UPDATE events SET refunded_cents = ? WHERE source = ? AND external_id = ? AND refunded_cents <> ?')
       .run(refundedCents, source, externalId, refundedCents);
-    return Number(r.changes) > 0;
+    if (Number(event.changes) > 0) return true;
+    if (source !== 'donolink') return false;
+    const offline = this.#db
+      .prepare('UPDATE offline_donations SET refunded_cents = ? WHERE external_id = ? AND refunded_cents <> ?')
+      .run(refundedCents, externalId, refundedCents);
+    return Number(offline.changes) > 0;
   }
 
   incrementChat(sessionId: number, user: Person, at: Date): void {
@@ -290,14 +306,41 @@ export class Store {
       }));
   }
 
-  /** Newest event of one of these types over all real sessions; fully refunded donations are skipped. */
-  latestEvent(types: readonly PaidType[]): { user: Person | null; amount: number } | null {
+  /** Returns false when this donation is already there. */
+  insertOfflineDonation(d: { externalId: string; name: string | null; cents: number; refundedCents: number; occurredAt: Date }): boolean {
+    const r = this.#db
+      .prepare(
+        `INSERT OR IGNORE INTO offline_donations (external_id, user_name, amount, refunded_cents, occurred_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(d.externalId, d.name, d.cents, d.refundedCents, d.occurredAt.toISOString());
+    return Number(r.changes) > 0;
+  }
+
+  /** Newest donation that was not fully refunded, made during a real session or while the app was off. */
+  latestDonation(): { name: string | null; amount: number } | null {
+    const r = this.#db
+      .prepare(
+        `SELECT name, net FROM (
+           SELECT e.user_name AS name, e.amount - e.refunded_cents AS net, e.occurred_at AS at
+           FROM events e JOIN sessions s ON s.id = e.session_id
+           WHERE s.is_test = 0 AND e.type = 'donation'
+           UNION ALL
+           SELECT user_name, amount - refunded_cents, occurred_at FROM offline_donations
+         ) WHERE net > 0 ORDER BY at DESC LIMIT 1`,
+      )
+      .get();
+    return r ? { name: r.name as string | null, amount: r.net as number } : null;
+  }
+
+  /** Newest event of one of these types over all real sessions. */
+  latestEvent(types: readonly Exclude<PaidType, 'donation'>[]): { user: Person | null; amount: number } | null {
     if (types.length === 0) return null;
     const r = this.#db
       .prepare(
-        `SELECT e.user_id, e.user_login, e.user_name, e.amount - e.refunded_cents AS net
+        `SELECT e.user_id, e.user_login, e.user_name, e.amount
          FROM events e JOIN sessions s ON s.id = e.session_id
-         WHERE s.is_test = 0 AND e.type IN (${types.map(() => '?').join(',')}) AND e.amount > e.refunded_cents
+         WHERE s.is_test = 0 AND e.type IN (${types.map(() => '?').join(',')})
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`,
       )
       .get(...types);
@@ -307,24 +350,31 @@ export class Store {
         r.user_id === null
           ? null
           : { id: r.user_id as string, login: r.user_login as string, name: r.user_name as string },
-      amount: r.net as number,
+      amount: r.amount as number,
     };
   }
 
-  /** Id of the newest stored event (0 without events). Ids only grow, so it marks "from here on". */
-  lastEventId(): number {
-    return (this.#db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM events').get() as { id: number }).id;
-  }
-
-  /** Donated cents, refunds taken off, in real sessions, stored after the event with this id. */
-  donatedAfter(eventId: number): number {
+  /** Newest row ids (0 when empty). Ids only grow, so they mark "from here on". */
+  donationMark(): DonationMark {
     const r = this.#db
       .prepare(
-        `SELECT COALESCE(SUM(e.amount - e.refunded_cents), 0) AS total
-         FROM events e JOIN sessions s ON s.id = e.session_id
-         WHERE s.is_test = 0 AND e.type = 'donation' AND e.id > ?`,
+        `SELECT (SELECT COALESCE(MAX(id), 0) FROM events) AS e,
+                (SELECT COALESCE(MAX(id), 0) FROM offline_donations) AS o`,
       )
-      .get(eventId) as { total: number };
+      .get() as { e: number; o: number };
+    return { afterEventId: r.e, afterOfflineId: r.o };
+  }
+
+  /** Donated cents, refunds taken off, stored after the mark: in real sessions and while the app was off. */
+  donatedAfter(mark: DonationMark): number {
+    const r = this.#db
+      .prepare(
+        `SELECT (SELECT COALESCE(SUM(e.amount - e.refunded_cents), 0)
+                 FROM events e JOIN sessions s ON s.id = e.session_id
+                 WHERE s.is_test = 0 AND e.type = 'donation' AND e.id > ?)
+              + (SELECT COALESCE(SUM(amount - refunded_cents), 0) FROM offline_donations WHERE id > ?) AS total`,
+      )
+      .get(mark.afterEventId, mark.afterOfflineId) as { total: number };
     return r.total;
   }
 

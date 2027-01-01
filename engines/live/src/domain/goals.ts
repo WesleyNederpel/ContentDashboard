@@ -1,9 +1,9 @@
-import type { Store } from '../db/store.ts';
+import type { DonationMark, Store } from '../db/store.ts';
 
 /** Stored in the settings table under 'goals'. Money in cents. */
 export interface GoalsSettings {
-  /** collected = base + every donation stored after event `afterEventId`. */
-  donation: { enabled: boolean; title: string; target: number; base: number; afterEventId: number };
+  /** collected = base + every donation stored after the mark. */
+  donation: { enabled: boolean; title: string; target: number; base: number } & DonationMark;
   /** count = Twitch's subscriber total + offset. */
   subs: { enabled: boolean; title: string; target: number; offset: number };
 }
@@ -26,7 +26,7 @@ const MAX_CENTS = 100_000_000;
 const MAX_SUBS = 1_000_000;
 
 export const DEFAULT_GOALS: GoalsSettings = {
-  donation: { enabled: false, title: '', target: 0, base: 0, afterEventId: 0 },
+  donation: { enabled: false, title: '', target: 0, base: 0, afterEventId: 0, afterOfflineId: 0 },
   subs: { enabled: false, title: '', target: 0, offset: 0 },
 };
 
@@ -44,7 +44,7 @@ export function describeGoals(store: Store, g: GoalsSettings, subTotal: number |
       enabled: g.donation.enabled,
       title: g.donation.title,
       target: g.donation.target,
-      current: Math.max(0, g.donation.base + store.donatedAfter(g.donation.afterEventId)),
+      current: Math.max(0, g.donation.base + store.donatedAfter(g.donation)),
     },
     subs: {
       enabled: g.subs.enabled,
@@ -94,8 +94,12 @@ export function applyGoals(store: Store, input: unknown, subTotal: number | null
       title: donation.title,
       target: donation.target,
       ...(donation.current === undefined
-        ? { base: old.donation.base, afterEventId: old.donation.afterEventId }
-        : { base: donation.current, afterEventId: store.lastEventId() }),
+        ? {
+            base: old.donation.base,
+            afterEventId: old.donation.afterEventId,
+            afterOfflineId: old.donation.afterOfflineId,
+          }
+        : { base: donation.current, ...store.donationMark() }),
     },
     subs: {
       enabled: subs.enabled,

@@ -210,7 +210,7 @@ test('storeDonation: a donation from before the open session (minus 30 min) is s
   const sessions = new SessionManager(store);
   const id = sessions.onStreamOnline(new Date('2026-11-19T19:00:00Z'), START);
   const stale = donation({ occurredAt: new Date('2026-11-19T18:29:59Z') });
-  assert.equal(storeDonation(store, sessions, stale, START), 'skipped_stale');
+  assert.equal(storeDonation(store, sessions, stale, START), 'stored_offline');
   assert.equal(store.events(id).length, 0);
   assert.equal(store.markSeen('donolink', 'act_1', stale.occurredAt), false, 'marked seen');
   assert.equal(storeDonation(store, sessions, stale, START), 'unchanged');
@@ -223,7 +223,7 @@ test('storeDonation: without a session, a donation older than 30 min is seen but
   const store = Store.open(':memory:');
   const sessions = new SessionManager(store);
   const stale = donation({ occurredAt: new Date('2026-11-18T22:00:00Z') });
-  assert.equal(storeDonation(store, sessions, stale, START), 'skipped_stale');
+  assert.equal(storeDonation(store, sessions, stale, START), 'stored_offline');
   assert.equal(store.getOpenSession(), null);
   assert.equal(store.markSeen('donolink', 'act_1', stale.occurredAt), false, 'marked seen');
 });
@@ -280,7 +280,7 @@ test('tick keeps an existing later watermark when older items come back', async 
   assert.equal(store.getState(WATERMARK_KEY), '2026-11-19T20:10:00.000Z');
 });
 
-test('tick after a long offline gap advances the watermark but stores no stale backlog', async () => {
+test('tick after a long offline gap advances the watermark and keeps the backlog out of the session', async () => {
   const store = Store.open(':memory:');
   store.setState(WATERMARK_KEY, '2026-11-18T20:00:00.000Z');
   const { poller } = setup(
@@ -292,6 +292,10 @@ test('tick after a long offline gap advances the watermark but stores no stale b
   const open = store.getOpenSession()!;
   assert.equal(open.startedAt.toISOString(), '2026-11-19T19:58:00.000Z');
   assert.deepEqual(store.events(open.id).map((e) => e.externalId), ['new']);
+  // The missed one still counts for the donation goal.
+  const total = store.donatedAfter({ afterEventId: 0, afterOfflineId: 0 });
+  assert.equal(total - store.events(open.id)[0]!.amount, store.donatedAfter({ afterEventId: store.donationMark().afterEventId, afterOfflineId: 0 }));
+  assert.ok(store.donatedAfter({ afterEventId: store.donationMark().afterEventId, afterOfflineId: 0 }) > 0);
 });
 
 test('tick(true) with an open session also reads the session window and applies refunds', async () => {
