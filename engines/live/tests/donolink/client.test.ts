@@ -168,3 +168,8 @@ test('getMe without a data object is a bad_response', async () => {
   const { deps } = setup(() => json({ data: null }));
   await assert.rejects(getMe(deps, KEY), (e: unknown) => e instanceof DonoLinkError && e.kind === 'bad_response');
 });
+
+test('listDonations reads the lowercase "eur" DonoLink sends as EUR', async () => {
+  const { deps } = setup(() => pageOf([act('a', { currency: 'eur' }), act('b', { currency: 'pln' })]));
+  assert.deepEqual((await listDonations(deps, KEY, SINCE)).map((d) => d.currency), ['EUR', 'PLN']);
+});

@@ -123,7 +123,8 @@ function parseDonation(item: unknown): DonoLinkDonation | null {
   const refundedCents = typeof refunded === 'number' && Number.isInteger(refunded) && refunded >= 0 ? refunded : 0;
   const actorName = isObject(item.actor) ? item.actor.name : null;
   const name = typeof actorName === 'string' && actorName.trim() !== '' ? actorName.trim() : null;
-  const currency = typeof item.currency === 'string' ? item.currency : null;
+  // DonoLink sends euro as "eur"; ISO codes are compared without case.
+  const currency = typeof item.currency === 'string' ? item.currency.toUpperCase() : null;
   const { message: _message, ...raw } = item;
   return { id: item.id, occurredAt, recordedAt, name, cents, refundedCents, currency, raw };
 }
