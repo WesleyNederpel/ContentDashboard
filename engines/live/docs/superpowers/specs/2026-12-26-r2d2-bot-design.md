@@ -21,7 +21,7 @@ Version 1 is the standard line and sets the style for new ones. Version 2 only s
 | `!discord` | Bwiep! Join de Discord via {link}. Daar mogen jullie ook praten als Wesley slaapt. | Bwiep! Hier is de Discord: {link}. Ik heb jullie alvast goedgekeurd. |
 | `!socials` | Bwiep! Alle socials van Wesley: {link}. Mijn account mocht er weer niet bij. | Bwiep! Alle socials van Wesley: {link}. Over mijn eigen Instagram zijn we nog in gesprek. |
 | `!dono` | Boep! Doneren kan hier: {link}. Je bent zonder ook welkom, heb ik besloten. | Boep! Doneren kan hier: {link}. Moet niet, mag wel. |
-| `!lurk` | Boep. {naam} gaat lurken. Ik zal niemand vertellen dat je er nog bent. | Boep. {naam} gaat lurken. Stil zijn lukt mij nooit, dus respect. |
+| `!lurk` | Boep. {naam} gaat lurken. Ik zal niemand vertellen dat je er nog bent. | Boep. {naam} gaat lurken. Laat het volume op 3 staan, dan tel je nog mee als kijker. |
 | New sub | BWIEP! {naam} is gesubt, dankjewel! Je staat nu officieel onder mijn bescherming. | BWIEP BWIEP! Bedankt voor je sub, {naam}! Ik ga even doen alsof dit me niks doet. |
 | Resub | BWIEP! Al {maanden} maanden gesubt, {naam}, dankjewel! En dat terwijl je Wesley inmiddels kent. | BWIEP! Bedankt voor {maanden} maanden, {naam}! Je hoort inmiddels gewoon bij de inventaris. |
 | Gifted subs | BWIEP BWIEP! {naam} geeft {aantal} subs weg, dankjewel! Ik was hier emotioneel niet op voorbereid. | BWIEP! Bedankt voor de {aantal} giftsubs, {naam}! Ik moet hier even van bijkomen. |
@@ -44,7 +44,7 @@ R2D2 does everything that is switched on in Linky today. Viewer points are repla
 | Commands | All current Linky commands and their aliases, with a counter for how often each is used | Everyone |
 | Managing commands | Add, change, remove or switch off a command from chat, or in the Stream App | Mods and Wesley |
 | `!commands` | Types the list of commands in chat; once the website is up, it links to the commands page there | Everyone |
-| `!so` | Points chat to another streamer and the game they last played | Mods |
+| `!so` | Types another streamer’s link and the game they last played, and plays a random clip of theirs in the overlay | Mods |
 | `!title`, `!game` | Shows the title or game; mods can change it | Everyone sees, mods change |
 | `!poll` | Starts a Twitch poll | Mods |
 | `!permit` | Lets one viewer post links for 60 seconds | Mods |
@@ -54,11 +54,61 @@ R2D2 does everything that is switched on in Linky today. Viewer points are repla
 
 Three rules keep it from filling up chat:
 
-- Each command has a cooldown of 10 seconds, which can be changed per command.
+- Each command keeps its cooldown from Linky, mostly 30 seconds. New commands get 10 seconds, and every cooldown can be changed.
 - A timer only posts while the stream is live and viewers have typed at least 15 messages since the last one.
 - R2D2 only reacts to an unknown command if it looks like a typo of a real one. Commands for chat games, such as `!kukoro`, are ignored.
 
-R2D2 types only in Twitch chat. It makes no sound on stream and never posts in YouTube chat.
+R2D2 types only in Twitch chat. The only sound it makes on stream is the clip of a shoutout, and it never posts in YouTube chat.
+
+## Wesley’s commands
+
+These are the commands switched on in Linky on January 2, 2027, with R2D2’s version of each. Prices, codes and links stay the same, and `!discord`, `!socials`, `!dono` and `!lurk` keep the lines from the table above.
+
+| Command | Also works with | What R2D2 types |
+| --- | --- | --- |
+| `!customs` |  | Bwiep! Custom key: {key}. Joinen, ik hou een plekje voor je vrij. |
+| `!sac` |  | Bwiep! Gebruik Support-a-Creator code wesleynederpel in de Epic Games Store en in hun games. Ik vroeg ook om een code, maar droids krijgen er geen. |
+| `!hypetrain` |  | Bwiep! Ons hypetrainrecord staat op {record}. W community, en ik heb ook geduwd. |
+| `!tripping` |  | Bwiep! Bro tript m volledig: {link}. Ik heb dit uiteraard bewaard. |
+| `!lengte` |  | (personal, in the design doc only) |
+| `!slay` |  | Bwiep! weSLAY |
+| `!raid` |  | WESLEY RAID with the raid emotes, exactly as in Linky, so viewers can copy it |
+| `!mods` |  | Boep. De mods hier zijn {mods}. W beste mods, na mij. |
+| `!leeftijd` |  | (personal, in the design doc only) |
+| `!w` |  | Bwiep! W esley |
+| `!l` |  | Brrrt. wesLey |
+| `!tiktok` | `!tt` | Bwiep! Volg Wesley ook op TikTok: {link}. Voor als een hele stream je te lang duurt. |
+| `!youtube` | `!yt` | Bwiep! Volg Wesley ook op YouTube: {link}. Daar kun je Wesley tenminste op pauze zetten. |
+| `!instagram` | `!insta` | Bwiep! Volg Wesley ook op Insta: {link}. Nog steeds geen foto’s van mij. |
+| `!zingen` |  | Bwiep! Ik ga liegen: Wes kan echt mooi zingen. |
+| `!sub` |  | Bwiep! Geen ads en wel exclusieve emotes voor €4,99 per maand: {link}. Het hoeft niet, maar het helpt enorm. Doe het via je browser, niet via de Twitch-app. |
+| `!wot` |  | Bwiep! Join de Discord van Whispers of Treason: {link}. Zeg maar dat ik je stuur. |
+
+`!dc` also works for `!discord`, and `!donatie` and `!doneren` for `!dono`. Two details are easy to lose, so they move along:
+
+- `!dono` also says that text-to-speech starts at €2,50 and that the savings goal is a new PC.
+- `!customs` stays silent while no key is filled in.
+
+`!subgoal` was switched off in the video, so it comes along switched off: *Boep! Bij 50 subs gaat Wesley een Hello Kitty-spel spelen. Ik hou de teller persoonlijk in de gaten.*
+
+### The hype train record
+
+`!hypetrain` starts at Linky’s record, level 13 and 86%. R2D2 follows every hype train, and when one ends higher, it saves the new record and tells chat:
+
+*BWIEP BWIEP! Nieuw hypetrainrecord: {record}! W community, ik sta te trillen op mijn wieltjes.*
+
+A higher level wins, and at the same level the higher percentage wins. Trains shared with other channels don’t count, because [Twitch keeps a separate record](https://dev.twitch.tv/docs/api/reference/hype-train#get-hype-train-status) for those. If the record is broken while the app is off, R2D2 gets the new level from Twitch at the next start, but without the percentage, because Twitch doesn’t store that.
+
+### Shoutouts with a clip
+
+A mod types `!so @naam`. Two things happen:
+
+1. R2D2 types: *Bwiep! Ga eens kijken bij {naam}: twitch.tv/{login}. Speelde laatst {game}. Goedgekeurd door mij.*
+2. A random clip from that channel plays in the overlay with sound, with the streamer’s name on it, and disappears when it ends.
+
+The clip is picked from the channel’s 100 most watched clips, and never the same one twice in a row. Someone without clips only gets the message. If several shoutouts come at once, the clips play one after another. Mods can stop a clip with `!stopclip`, in case it shows something that doesn’t belong on stream.
+
+The clip gets its own source in OBS, which goes into each scene, so it plays only once and has its own volume slider. It uses [Twitch’s own clip player](https://dev.twitch.tv/docs/embed/video-and-clips/), because downloading clips needs the other streamer’s permission. Whether that player starts by itself with sound in OBS is the first thing to test.
 
 ## The game: build your own smuggler ship
 
@@ -128,7 +178,7 @@ Wesley chose to have the app send the messages for the bot, so R2D2 gets Twitch�
 Permissions needed, from [Twitch’s list](https://dev.twitch.tv/docs/authentication/scopes/):
 
 - **Bot account:** `user:read:chat`, `user:write:chat`, `user:bot`, `moderator:manage:chat_messages`.
-- **Wesley’s account:** the current three, plus `moderator:read:followers`, `channel:bot`, `channel:manage:broadcast` and `channel:manage:polls`. This means logging in to Twitch once more in the app.
+- **Wesley’s account:** the current three, plus `channel:read:hype_train`, `moderator:read:followers`, `channel:bot`, `channel:manage:broadcast` and `channel:manage:polls`. This means logging in to Twitch once more in the app.
 
 Reading chat stays on the connection the app has now. Logins are stored encrypted on the PC, like the existing ones. Commands, lines and counters go in the app’s existing database.
 
@@ -155,3 +205,4 @@ Claude filled these in. Wesley can change any of them:
 - Timers wait for 15 viewer messages and only run while live.
 - Viewer points stay in Linky until the game is ready, and don’t carry over: everyone starts with the same scrap ship.
 - The game’s prices, odds and waiting times are starting values. They can be changed in the app after a few streams.
+- New on January 2: R2D2’s versions of the Linky commands, shared hype trains not counting, clips from the 100 most watched, and !stopclip.
