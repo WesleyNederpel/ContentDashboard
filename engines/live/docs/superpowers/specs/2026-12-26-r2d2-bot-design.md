@@ -8,7 +8,7 @@ R2D2 is the chatbot for Wesley’s Twitch channel. It runs inside the Stream App
 
 R2D2 is cheeky, stubborn and loyal, and believes the whole stream runs on R2D2 alone. It teases Wesley, protects the viewers, and never makes anyone feel they should pay. Every message follows five rules:
 
-1. Start with a beep that fits the mood: *Bwiep* is happy, *Boep* is calm, *Brrrt* is annoyed.
+1. Start with a beep that fits the mood: *Bwiep* is happy, *Boep* is calm, *Brrrt* is annoyed. Each message has its own sound, so they don’t all start the same. Only the !raid message has none.
 2. Give the answer first, then at most one joke.
 3. The joke follows from what just happened in chat.
 4. One or two short sentences, in informal Dutch.
@@ -18,20 +18,20 @@ Version 1 is the standard line and sets the style for new ones. Version 2 only s
 
 | Moment | Version 1 | Version 2 |
 | --- | --- | --- |
-| `!discord` | Bwiep! Join de Discord via {link}. Daar mogen jullie ook praten als Wesley slaapt. | Bwiep! Hier is de Discord: {link}. Ik heb jullie alvast goedgekeurd. |
-| `!socials` | Bwiep! Alle socials van Wesley: {link}. Mijn account mocht er weer niet bij. | Bwiep! Alle socials van Wesley: {link}. Over mijn eigen Instagram zijn we nog in gesprek. |
-| `!dono` | Boep! Doneren kan hier: {link}. Je bent zonder ook welkom, heb ik besloten. | Boep! Doneren kan hier: {link}. Moet niet, mag wel. |
-| `!lurk` | Boep. {naam} gaat lurken. Ik zal niemand vertellen dat je er nog bent. | Boep. {naam} gaat lurken. Laat het volume op 3 staan, dan tel je nog mee als kijker. |
-| New sub | BWIEP! {naam} is gesubt, dankjewel! Je staat nu officieel onder mijn bescherming. | BWIEP BWIEP! Bedankt voor je sub, {naam}! Ik ga even doen alsof dit me niks doet. |
-| Resub | BWIEP! Al {maanden} maanden gesubt, {naam}, dankjewel! En dat terwijl je Wesley inmiddels kent. | BWIEP! Bedankt voor {maanden} maanden, {naam}! Je hoort inmiddels gewoon bij de inventaris. |
-| Gifted subs | BWIEP BWIEP! {naam} geeft {aantal} subs weg, dankjewel! Ik was hier emotioneel niet op voorbereid. | BWIEP! Bedankt voor de {aantal} giftsubs, {naam}! Ik moet hier even van bijkomen. |
-| Donation | BWIEP! {naam} doneert {bedrag}, dankjewel! Ik krijg hier dus nog steeds geen salaris. | BWIEP! Bedankt voor de {bedrag}, {naam}! Ik zorg dat Wesley er iets verstandigs mee doet. |
-| Raid | BWIEP BWIEP! {naam} komt binnen met {aantal} kijkers, welkom allemaal! Wesley, gedraag je even. | BWIEP! Welkom {naam} en alle {aantal} raiders! Ik had graag even geweten dat we bezoek kregen. |
-| Link removed | Brrrt. Link verwijderd, {naam}. Vraag het even aan een mod, dan hoef ik niet zo streng te doen. | Brrrt. {naam}, voor links heb je toestemming van een mod nodig. |
-| Scam link removed | Brrrt! Die link was oplichting, dus ik heb hem weggehaald. Klik er niet op. |  |
-| Mistyped command | Boep? Die ken ik niet. Typ !commands, dan doen we alsof dit nooit gebeurd is. | Boep? Die staat niet tussen mijn commando’s. Check !commands voordat je aan mij gaat twijfelen. |
+| `!discord` | Piep-boep! Join de Discord via {link}. Daar mogen jullie ook praten als Wesley slaapt. | Bliep! Hier is de Discord: {link}. Ik heb jullie alvast goedgekeurd. |
+| `!socials` | Twiedel-die! Alle socials van Wesley: {link}. Mijn account mocht er weer niet bij. | Bwiep-bwiep! Alle socials van Wesley: {link}. Over mijn eigen Instagram zijn we nog in gesprek. |
+| `!dono` | Doe-woep! Doneren kan hier: {link}. Je bent zonder ook welkom, heb ik besloten. | Bloep! Doneren kan hier: {link}. Moet niet, mag wel. |
+| `!lurk` | Pssjt. {naam} gaat lurken. Ik zal niemand vertellen dat je er nog bent. | Boep. {naam} gaat lurken. Laat het volume op 3 staan, dan tel je nog mee als kijker. |
+| New sub | WOEEEP! {naam} is gesubt, dankjewel! Je staat nu officieel onder mijn bescherming. | PIEP PIEP PIEP! Bedankt voor je sub, {naam}! Ik ga even doen alsof dit me niks doet. |
+| Resub | TWIEDEL-DIE! Al {maanden} maanden gesubt, {naam}, dankjewel! En dat terwijl je Wesley inmiddels kent. | BWIEP! Bedankt voor {maanden} maanden, {naam}! Je hoort inmiddels gewoon bij de inventaris. |
+| Gifted subs | WAAAAH! {naam} geeft {aantal} subs weg, dankjewel! Ik was hier emotioneel niet op voorbereid. | BLIEP BLIEP! Bedankt voor de {aantal} giftsubs, {naam}! Ik moet hier even van bijkomen. |
+| Donation | WIEP-WOEP! {naam} doneert {bedrag}, dankjewel! Ik krijg hier dus nog steeds geen salaris. | PIEP-BOEP! Bedankt voor de {bedrag}, {naam}! Ik zorg dat Wesley er iets verstandigs mee doet. |
+| Raid | WOEP WOEP WOEP! {naam} komt binnen met {aantal} kijkers, welkom allemaal! Wesley, gedraag je even. | TUUUT! Welkom {naam} en alle {aantal} raiders! Ik had graag even geweten dat we bezoek kregen. |
+| Link removed | Brrrt. Link verwijderd, {naam}. Vraag het even aan een mod, dan hoef ik niet zo streng te doen. | Bzzzt. {naam}, voor links heb je toestemming van een mod nodig. |
+| Scam link removed | BWAP! Die link was oplichting, dus ik heb hem weggehaald. Klik er niet op. |  |
+| Mistyped command | Oe-wiep? Die ken ik niet. Typ !commands, dan doen we alsof dit nooit gebeurd is. | Boep? Die staat niet tussen mijn commando’s. Check !commands voordat je aan mij gaat twijfelen. |
 
-New followers get: *Boep! Welkom {naam}, dankjewel voor de follow! Ik hou Wesley wel voor je in de gaten.* If more than three people follow within 10 seconds they share one message, and in a wave of fake followers R2D2 stays quiet.
+New followers get: *Hoe-wiep! Welkom {naam}, dankjewel voor de follow! Ik hou Wesley wel voor je in de gaten.* If more than three people follow within 10 seconds they share one message, and in a wave of fake followers R2D2 stays quiet.
 
 Wesley’s own emotes go into the lines once the bot account has a sub to the channel. Whether they show up in messages sent by the app is the first thing to test.
 
@@ -66,36 +66,36 @@ These are the commands switched on in Linky on January 2, 2027, with R2D2’s ve
 
 | Command | Also works with | What R2D2 types |
 | --- | --- | --- |
-| `!customs` |  | Bwiep! Custom key: {key}. Joinen, ik hou een plekje voor je vrij. |
-| `!sac` |  | Bwiep! Gebruik Support-a-Creator code wesleynederpel in de Epic Games Store en in hun games. Ik vroeg ook om een code, maar droids krijgen er geen. |
-| `!hypetrain` |  | Bwiep! Ons hypetrainrecord staat op {record}. W community, en ik heb ook geduwd. |
-| `!tripping` |  | Bwiep! Bro tript m volledig: {link}. Ik heb dit uiteraard bewaard. |
+| `!customs` |  | Tuut-tuut! Custom key: {key}. Joinen, ik hou een plekje voor je vrij. |
+| `!sac` |  | Bliep-bloep! Gebruik Support-a-Creator code wesleynederpel in de Epic Games Store en in hun games. Ik vroeg ook om een code, maar droids krijgen er geen. |
+| `!hypetrain` |  | Tsjoe-tsjoe! Ons hypetrainrecord staat op {record}. W community, en ik heb ook geduwd. |
+| `!tripping` |  | Bwoe-oe-oep! Bro tript m volledig: {link}. Ik heb dit uiteraard bewaard. |
 | `!lengte` |  | (personal, in the design doc only) |
-| `!slay` |  | Bwiep! weSLAY |
-| `!raid` |  | WESLEY RAID with the raid emotes, exactly as in Linky, so viewers can copy it |
-| `!mods` |  | Boep. De mods hier zijn {mods}. W beste mods, na mij. |
+| `!slay` |  | Wiep-woep! weSLAY |
+| `!raid` |  | WESLEY RAID wesley183Raid wesley183Raid wesley183Raid WESLEY RAID wesley183Raid wesley183Raid wesley183Raid WESLEY RAID wesley183Raid wesley183Raid wesley183Raid WESLEY RAID wesley183Raid wesley183Raid wesley183Raid WESLEY RAID wesley183Raid wesley183Raid wesley183Raid WESLEY RAID wesley183Raid wesley183Raid wesley183Raid |
+| `!mods` |  | Biep-biep. De mods hier zijn {mods}. W beste mods, na mij. |
 | `!leeftijd` |  | (personal, in the design doc only) |
-| `!w` |  | Bwiep! W esley |
-| `!l` |  | Brrrt. wesLey |
-| `!tiktok` | `!tt` | Bwiep! Volg Wesley ook op TikTok: {link}. Voor als een hele stream je te lang duurt. |
-| `!youtube` | `!yt` | Bwiep! Volg Wesley ook op YouTube: {link}. Daar kun je Wesley tenminste op pauze zetten. |
-| `!instagram` | `!insta` | Bwiep! Volg Wesley ook op Insta: {link}. Nog steeds geen foto’s van mij. |
-| `!zingen` |  | Bwiep! Ik ga liegen: Wes kan echt mooi zingen. |
-| `!sub` |  | Bwiep! Geen ads en wel exclusieve emotes voor €4,99 per maand: {link}. Het hoeft niet, maar het helpt enorm. Doe het via je browser, niet via de Twitch-app. |
-| `!wot` |  | Bwiep! Join de Discord van Whispers of Treason: {link}. Zeg maar dat ik je stuur. |
+| `!w` |  | Woep! W esley |
+| `!l` |  | Bwoeeep. wesLey |
+| `!tiktok` | `!tt` | Tik-tik-bliep! Volg Wesley ook op TikTok: {link}. Voor als een hele stream je te lang duurt. |
+| `!youtube` | `!yt` | Piep! Volg Wesley ook op YouTube: {link}. Daar kun je Wesley tenminste op pauze zetten. |
+| `!instagram` | `!insta` | Klik-bwiep! Volg Wesley ook op Insta: {link}. Nog steeds geen foto’s van mij. |
+| `!zingen` |  | La-la-bwiep! Ik ga liegen: Wes kan echt mooi zingen. |
+| `!sub` |  | Doe-wiep! Geen ads en wel exclusieve emotes voor €4,99 per maand: {link}. Het hoeft niet, maar het helpt enorm. Doe het via je browser, niet via de Twitch-app. |
+| `!wot` |  | Ssst-bliep! Join de Discord van Whispers of Treason: {link}. Zeg maar dat ik je stuur. |
 
 `!dc` also works for `!discord`, and `!donatie` and `!doneren` for `!dono`. Two details are easy to lose, so they move along:
 
 - `!dono` also says that text-to-speech starts at €2,50 and that the savings goal is a new PC.
 - `!customs` stays silent while no key is filled in.
 
-`!subgoal` was switched off in the video, so it comes along switched off: *Boep! Bij 50 subs gaat Wesley een Hello Kitty-spel spelen. Ik hou de teller persoonlijk in de gaten.*
+`!subgoal` was switched off in the video, so it comes along switched off: *Miauw-bliep! Bij 50 subs gaat Wesley een Hello Kitty-spel spelen. Ik hou de teller persoonlijk in de gaten.*
 
 ### The hype train record
 
 `!hypetrain` starts at Linky’s record, level 13 and 86%. R2D2 follows every hype train, and when one ends higher, it saves the new record and tells chat:
 
-*BWIEP BWIEP! Nieuw hypetrainrecord: {record}! W community, ik sta te trillen op mijn wieltjes.*
+*TSJOE TSJOE! Nieuw hypetrainrecord: {record}! W community, ik sta te trillen op mijn wieltjes.*
 
 A higher level wins, and at the same level the higher percentage wins. Trains shared with other channels don’t count, because [Twitch keeps a separate record](https://dev.twitch.tv/docs/api/reference/hype-train#get-hype-train-status) for those. If the record is broken while the app is off, R2D2 gets the new level from Twitch at the next start, but without the percentage, because Twitch doesn’t store that.
 
@@ -103,7 +103,7 @@ A higher level wins, and at the same level the higher percentage wins. Trains sh
 
 A mod types `!so @naam`. Two things happen:
 
-1. R2D2 types: *Bwiep! Ga eens kijken bij {naam}: twitch.tv/{login}. Speelde laatst {game}. Goedgekeurd door mij.*
+1. R2D2 types: *Fiew-fiew! Ga eens kijken bij {naam}: twitch.tv/{login}. Speelde laatst {game}. Goedgekeurd door mij.*
 2. A random clip from that channel plays in the overlay with sound, with the streamer’s name on it, and disappears when it ends.
 
 The clip is picked from the channel’s 100 most watched clips, and never the same one twice in a row. Someone without clips only gets the message. If several shoutouts come at once, the clips play one after another. Mods can stop a clip with `!stopclip`, in case it shows something that doesn’t belong on stream.
@@ -159,11 +159,11 @@ The end credits can show the best smuggler and the “Grootste verrader” of th
 
 | Command | What R2D2 types |
 | --- | --- |
-| `!smokkel` | Bwiep! {naam} vertrekt met 12 kratten blauwe melk. Vlieg mee met !smokkel of verklik iemand met !verraad. |
+| `!smokkel` | Vrrrm-bwiep! {naam} vertrekt met 12 kratten blauwe melk. Vlieg mee met !smokkel of verklik iemand met !verraad. |
 | Result | Brrrt! Sanne komt erdoor met 300 credits, maar Tim heeft de vlucht verraden en pakt de helft. Gezellige community dit. |
-| `!bouw laadruim` | Bwiep! Laadruim naar level 4, {naam}. Het begint bijna op een schip te lijken. |
-| `!schip` | Boep. {naam}: laadruim 4, stoorzender 2, schild 1, radar 0. Vliegt beter dan het eruitziet. |
-| `!top` | Bwiep! Top 3: Sanne, Tim, Joris. Ik doe niet mee, dat zou oneerlijk zijn. |
+| `!bouw laadruim` | Klonk-bliep! Laadruim naar level 4, {naam}. Het begint bijna op een schip te lijken. |
+| `!schip` | Biep-boep. {naam}: laadruim 4, stoorzender 2, schild 1, radar 0. Vliegt beter dan het eruitziet. |
+| `!top` | Ta-da-bwiep! Top 3: Sanne, Tim, Joris. Ik doe niet mee, dat zou oneerlijk zijn. |
 
 The game runs only while the stream is live, and mods can pause it with `!spel uit`. Credits can’t be bought with money, subs or bits.
 
